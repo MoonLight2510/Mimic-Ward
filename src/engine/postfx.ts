@@ -1,0 +1,88 @@
+import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+
+const HorrorShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uTime: { value: 0 },
+    uGrain: { value: 0.035 },
+    uVignette: { value: 0.9 },
+    uAberration: { value: 0.0012 },
+    uFear: { value: 0 },
+    uFlash: { value: 0 },
+    uFlashColor: { value: new THREE.Color(1, 1, 1) },
+    uDown: { value: 0 },
+    uGlitch: { value: 0 },
+    uBlack: { value: 0 },
+    uLids: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uTime, uGrain, uVignette, uAberration, uFear, uFlash, uDown, uGlitch, uBlack, uLids;
+    uniform vec3 uFlashColor;
+    varying vec2 vUv;
+    float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main() {
+      vec2 uv = vUv;
+      uv.x += sin(uv.y * 40.0 + uTime * 9.0) * 0.0012 * uFear;
+      // glitch: yatay blok kaymaları
+      if (uGlitch > 0.0) {
+        float blk = floor(uv.y * 24.0);
+        float r = rand(vec2(blk, floor(uTime * 30.0)));
+        if (r < uGlitch * 0.6) uv.x += (rand(vec2(blk, uTime)) - 0.5) * 0.25 * uGlitch;
+        uv += (vec2(rand(vec2(uTime)), rand(vec2(uTime * 1.3))) - 0.5) * 0.02 * uGlitch;
+      }
+      vec2 dir = uv - 0.5;
+      float ab = uAberration * (1.0 + uFear * 3.0) + uGlitch * 0.02;
+      vec3 col;
+      col.r = texture2D(tDiffuse, uv + dir * ab).r;
+      col.g = texture2D(tDiffuse, uv).g;
+      col.b = texture2D(tDiffuse, uv - dir * ab).b;
+      float n = rand(uv * vec2(1920.0, 1080.0) + fract(uTime * 13.7)) - 0.5;
+      col += n * (uGrain + uFear * 0.04 + uGlitch * 0.2);
+      col *= 0.985 + 0.015 * sin(uv.y * 900.0 + uTime * 30.0);
+      float v = smoothstep(0.95, 0.25, length(dir) * uVignette * (1.0 + uFear * 0.3 + uDown * 0.8));
+      col *= mix(0.45, 1.0, v);
+      float l = dot(col, vec3(0.299, 0.587, 0.114));
+      col = mix(col, vec3(l * 1.3, l * 0.25, l * 0.2), uDown * 0.85);
+      if (uGlitch > 0.5 && rand(vec2(floor(uTime * 20.0))) > 0.8) col = vec3(1.0) - col; // negatif flaş
+      col = mix(col, uFlashColor, uFlash);
+      col *= 1.0 - uBlack;
+      // göz kapakları (uyanma)
+      float lid = abs(vUv.y - 0.5) * 2.0;
+      float open = 1.15 - uLids * 1.2;
+      col *= 1.0 - smoothstep(open - 0.15, open, lid);
+      gl_FragColor = vec4(col, 1.0);
+    }
+  `,
+};
+
+export type FxUniform = 'uTime' | 'uFear' | 'uFlash' | 'uDown' | 'uGrain' | 'uGlitch' | 'uBlack' | 'uLids';
+
+export class PostFX {
+  composer: EffectComposer;
+  pass: ShaderPass;
+  bloom: UnrealBloomPass;
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    this.composer = new EffectComposer(renderer);
+    this.composer.addPass(new RenderPass(scene, camera));
+    const s = renderer.getSize(new THREE.Vector2());
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), 0.32, 0.45, 0.92);
+    this.composer.addPass(this.bloom);
+    this.pass = new ShaderPass(HorrorShader);
+    this.composer.addPass(this.pass);
+    this.composer.addPass(new OutputPass());
+  }
+  setSize(w: number, h: number) { this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); }
+  set(name: FxUniform, v: number) { this.pass.uniforms[name].value = v; }
+  flashColor(r: number, g: number, b: number) { (this.pass.uniforms.uFlashColor.value as THREE.Color).setRGB(r, g, b); }
+  render() { this.composer.render(); }
+}

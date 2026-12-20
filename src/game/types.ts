@@ -1,0 +1,90 @@
+// Ortak durum tipleri + ağ protokolü
+
+export const PLAYER_COLORS = ['#7fa7c9', '#c98f7f', '#8fc97f', '#c9b97f'];
+
+export interface PlayerNet {
+  id: string;
+  name: string;
+  color: number;
+  char: number;
+  x: number; y: number; z: number;
+  yaw: number; pitch: number;
+  fl: boolean;
+  run: boolean;
+  crouch: boolean;
+  moving: boolean;
+  holding: boolean;   // dolapta nefes tutuyor
+  downed: boolean;
+  downedAt: number;
+  escaped: boolean;
+  bot?: boolean;
+}
+
+export type MonsterMode = 'patrol' | 'search' | 'investigate' | 'chase' | 'retreat' | 'hunt' | 'idle' | 'stunned';
+export interface MonsterNet { x: number; z: number; yaw: number; mode: MonsterMode; speed: number }
+
+export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | '';
+
+export interface WorldState {
+  stage: number;               // 1 koğuş · 2 arama · 3 kazan dairesi · 4 bitti
+  doors: Record<string, boolean>;
+  flashlights: Record<string, boolean>;
+  fileRead: boolean;
+  breaker: boolean;
+  opened: Record<string, ItemType>;   // açılmış kaplar → bulunan
+  fuses: number;
+  fuel: number;
+  fuelPoured: number;
+  fusesInstalled: boolean;
+  generator: boolean;
+  gunOwner: string;
+  ammo: number;
+  pills: number;
+  notes: number[];
+  hidden: Record<string, string>;     // oyuncu → dolap
+  roomTimers: Record<string, number>;
+  alarmRoom: string;
+  alarmUntil: number;
+  elevatorCalled: boolean;
+  elevatorArrive: number;
+  elevatorClose: number;
+  breaths: number;
+  wipeAt: number;
+  stunUntil: number;
+  ended: null | { reason: 'escape' | 'wipe'; escaped: string[]; left: string[] };
+  time: number;
+}
+
+export interface LobbyPlayer { id: string; name: string; color: number; char: number; bot?: boolean }
+
+export type GameEvent =
+  | { e: 'jumpscare'; pid: string }
+  | { e: 'revived'; pid: string; by: string }
+  | { e: 'respawn'; pid: string; x: number; z: number }
+  | { e: 'msg'; text: string; tone?: 'info' | 'warn' | 'radio' }
+  | { e: 'sound'; s: 'door' | 'pickup' | 'breaker' | 'generator' | 'elevator' | 'fusebox' | 'locked' | 'pour' | 'locker' | 'open'; x: number; z: number }
+  | { e: 'mimic'; x: number; z: number; name: string; text: string; target: string; pa: boolean }
+  | { e: 'file'; pid: string }
+  | { e: 'found'; pid: string; id: string; item: ItemType; note?: number }
+  | { e: 'hide'; pid: string; locker: string; x: number; z: number; yaw: number }
+  | { e: 'unhide'; pid: string; x: number; z: number; yaw: number }
+  | { e: 'shot'; pid: string; x: number; z: number; hit: boolean }
+  | { e: 'alarm'; room: string; x: number; z: number }
+  | { e: 'pill'; pid: string };
+
+export type ToHost =
+  | { t: 'hello'; name: string; char: number }
+  | { t: 'char'; char: number }
+  | { t: 'state'; p: Pick<PlayerNet, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'fl' | 'run' | 'crouch' | 'moving' | 'holding'> }
+  | { t: 'interact'; id: string }
+  | { t: 'revive'; target: string }
+  | { t: 'shoot'; yaw: number; pitch: number }
+  | { t: 'pill' };
+
+export type ToClient =
+  | { t: 'welcome'; you: string; color: number }
+  | { t: 'lobby'; players: LobbyPlayer[] }
+  | { t: 'start'; players: LobbyPlayer[] }
+  | { t: 'snap'; players: PlayerNet[]; monster: MonsterNet; world: WorldState }
+  | { t: 'ev'; ev: GameEvent }
+  | { t: 'full' };

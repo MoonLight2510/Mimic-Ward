@@ -1,0 +1,48 @@
+import { useEffect, useRef, useState } from 'react';
+import { Game, type HudState, type Settings } from '../game/Game';
+import type { Session } from './App';
+import { HUD } from './HUD';
+import { TouchControls } from './TouchControls';
+
+interface Props { session: Session; settings: Settings; onExit: () => void; onRetrySolo?: () => void }
+
+export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
+  const ref = useRef<HTMLDivElement>(null);
+  const gameRef = useRef<Game | null>(null);
+  const [hud, setHud] = useState<HudState | null>(null);
+  const [err, setErr] = useState('');
+  const [mPaused, setMPaused] = useState(false);
+
+  useEffect(() => {
+    let g: Game | null = null;
+    try {
+      g = new Game(ref.current!, session.role, session.myId, session.players, settings, session.net, session.voice, setHud,
+        session.trailer ? 'trailer' : 'play', onExit);
+      gameRef.current = g;
+      (window as any).__game = g;
+      if (g.touch && !session.trailer) document.documentElement.requestFullscreen?.().catch(() => {});
+    } catch (e: any) {
+      console.error(e);
+      setErr(`Oyun başlatılamadı (WebGL destekleniyor mu?): ${e?.message ?? e}`);
+    }
+    return () => { g?.dispose(); gameRef.current = null; if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const shown = hud && mPaused ? { ...hud, locked: false } : hud;
+  return (
+    <div className="game">
+      <div ref={ref} className="game-canvas" />
+      {err && <div className="center-overlay"><div className="error">{err}</div><button onClick={onExit}>MENÜ</button></div>}
+      {shown && (
+        <HUD s={shown} onResume={() => { setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={onRetrySolo}
+          onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
+          code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} />
+      )}
+      {hud?.touch && !hud.cine && !hud.ended && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => setMPaused(true)} />}
+      {hud?.touch && hud.cine && <div className="touch-skip" onPointerDown={() => gameRef.current?.skipCinematic()} />}
+      {hud?.touch && (hud.note || hud.file) && <div className="touch-skip" onPointerDown={() => gameRef.current?.press('interact')} />}
+      <div className="rotate-hint">📱 Telefonu yatay çevir</div>
+    </div>
+  );
+}

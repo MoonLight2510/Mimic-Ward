@@ -1,0 +1,1255 @@
+import * as THREE from 'three';
+import { AudioEngine } from '../audio/AudioEngine';
+import { buildLevel, type Level } from '../engine/level';
+import { buildMonster, buildPlayer, buildViewGun, buildViewHands, type MonsterModel, type PlayerModel } from '../engine/models';
+import { PostFX } from '../engine/postfx';
+import { beamTexture, bloodTextTexture, dotTexture } from '../engine/textures';
+import type { ClientNet, HostNet, Voice } from '../net/Net';
+import { charOf, type CharacterDef } from './characters';
+import { CinematicPlayer, INTRO, TRAILER, type Shot } from './cinematic';
+import { HostSim, initialWorld } from './HostSim';
+import { SEARCH_TIME, buildInteractables, promptFor, type Interactable } from './interactables';
+import { CELL, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, toCell, wp, zoneAt } from './map';
+import { lineOfSight } from './pathfinding';
+import { FAKE_OBJECTIVES, FILE_TEXT, NOTES, WALL_WRITINGS, WHISPERS } from './story';
+import { PLAYER_COLORS, type GameEvent, type ItemType, type LobbyPlayer, type MonsterNet, type PlayerNet, type ToClient, type ToHost, type WorldState } from './types';
+
+export interface Settings {
+  sens: number; volume: number; mic: boolean; shadows: boolean; quality: number; name: string;
+  char: number; brightness: number; guide: boolean; tutorial: boolean; intro: boolean;
+}
+
+export const isTouchDevice = () => typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
+
+export interface HudMsg { id: number; text: string; tone: 'info' | 'warn' | 'radio'; until: number }
+export interface HudState {
+  prompt: string | null;
+  progress: number;
+  battery: number; stamina: number; hasFl: boolean; flOn: boolean; charging: boolean;
+  zone: string;
+  journal: boolean;
+  objectives: { text: string; done: boolean; tip?: boolean; head?: boolean }[];
+  objective: { title: string; hint: string; stage: number; glitch: boolean } | null;
+  marker: { x: number; y: number; on: boolean; angle: number; dist: number; label: string } | null;
+  tutorial: { text: string; keys: string[]; step: number; total: number } | null;
+  cine: { caption: string | null; title: string | null; sub: string | null; skippable: boolean } | null;
+  messages: HudMsg[];
+  subtitle: string | null;
+  downed: { bleed: number; wipe: boolean } | null;
+  jumpscare: boolean;
+  file: string | null;
+  note: { title: string; body: string } | null;
+  found: { item: ItemType; label: string; id: number } | null;
+  ended: null | { escaped: boolean; reason: 'escape' | 'wipe'; escapedNames: string[]; leftNames: string[]; all: boolean };
+  breaths: number;
+  elevator: number | null;
+  locked: boolean;
+  talking: boolean;
+  voice: boolean;
+  players: { name: string; color: number; char: number; downed: boolean; escaped: boolean; me: boolean; hidden: boolean }[];
+  fear: number;
+  sanity: number;
+  charName: string;
+  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[] };
+  room: { name: string; time: number; max: number } | null;
+  alarm: boolean;
+  hidden: { breath: number; holding: boolean; danger: number } | null;
+  touch: boolean;
+  stage: number;
+}
+
+type Role = 'host' | 'client' | 'solo';
+export type GameMode = 'play' | 'trailer';
+export type Action = 'interact' | 'flash' | 'shoot' | 'crouch' | 'charge' | 'journal' | 'breath' | 'pill' | 'talk';
+
+const EYE = 1.62, CROUCH_EYE = 1.0, RADIUS = 0.3;
+const ITEM_LABEL: Record<string, string> = {
+  flashlight: 'El feneri', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
+};
+
+interface TutStep { text: string; keys: string[]; done: (g: Game) => boolean; maxTime?: number }
+const TUTORIAL: TutStep[] = [
+  { text: 'Etrafına bak', keys: ['FARE'], done: (g) => g.tLook > 2.0 },
+  { text: 'Yürü', keys: ['W', 'A', 'S', 'D'], done: (g) => g.tMoved > 3 },
+  { text: 'Karanlıktasın. Komodinleri ara — basılı tut', keys: ['E'], done: (g) => !!g.worldRef.flashlights[g.myIdRef] },
+  { text: 'Feneri aç / kapa', keys: ['F'], done: (g) => g.flOnRef },
+  { text: 'Metal dolaplara saklanabilirsin. O yaklaşınca nefesini tut', keys: ['E', 'BOŞLUK'], done: () => false, maxTime: 8 },
+  { text: 'Kapının yanındaki acil şalteri indir', keys: ['E'], done: (g) => g.worldRef.breaker },
+  { text: 'Odalarda süre işler. Süre dolarsa O gelir — ara ve çık', keys: ['⏱'], done: () => false, maxTime: 8 },
+  { text: 'Koşmak gürültülüdür, çömelmek sessizdir', keys: ['SHIFT', 'C'], done: () => false, maxTime: 7 },
+];
+
+export class Game {
+  private renderer: THREE.WebGLRenderer;
+  private scene = new THREE.Scene();
+  private camera: THREE.PerspectiveCamera;
+  private fx: PostFX;
+  private level: Level;
+  audio: AudioEngine;
+  private clock = new THREE.Clock();
+  private raf = 0;
+  private disposed = false;
+  private ch: CharacterDef;
+  readonly touch = isTouchDevice();
+
+  private sim: HostSim | null = null;
+  private items: Interactable[] = buildInteractables();
+  private world: WorldState;
+  private snapPlayers = new Map<string, PlayerNet>();
+  private monsterNet: MonsterNet = { x: 66, z: 30, yaw: 0, mode: 'patrol', speed: 0 };
+
+  private pos = new THREE.Vector3();
+  private yaw = Math.PI; private pitch = 0;
+  private vel = new THREE.Vector2();
+  private keys = new Set<string>();
+  private held = new Set<Action>();
+  private move = { x: 0, y: 0, run: false };
+  private stamina = 100; private exhausted = false;
+  private battery = 100; private flOn = false; private charging = false;
+  private crouch = false; private eye = EYE;
+  private stepAcc = 0; private bob = 0;
+  private downed = false; private downedAt = 0;
+  private escaped = false;
+  private progress = 0; private progressTarget = '';
+  private journal = false;
+  private fileText: string | null = null;
+  private noteOpen: { title: string; body: string } | null = null;
+  private found: HudState['found'] = null; private foundUntil = 0; private foundId = 0;
+  private subtitle: string | null = null; private subtitleUntil = 0;
+  private messages: HudMsg[] = []; private msgId = 0;
+  private sendTimer = 0; private hudTimer = 0;
+  private locked = false;
+  private talking = false;
+  private hiddenIn: Interactable | null = null;
+  private breath = 100; private holding = false; private gaspLock = 0;
+  private hideYaw = 0;
+  private gunAnim = 0;
+  private sanity = 100;
+  private halluTimer = 20;
+  private fakeObjUntil = 0; private fakeObj = '';
+  private writings: { mesh: THREE.Mesh; until: number }[] = [];
+  private phantom: MonsterModel; private phantomUntil = 0;
+  private lastTick = 0;
+
+  tLook = 0; tMoved = 0;
+  private tutStep = 0; private tutTime = 0;
+  get worldRef() { return this.world; }
+  get myIdRef() { return this.myId; }
+  get flOnRef() { return this.flOn; }
+
+  private flash: THREE.SpotLight;
+  private hands: ReturnType<typeof buildViewHands>;
+  private gun: THREE.Group;
+  private muzzle: THREE.PointLight;
+  private remote = new Map<string, { m: PlayerModel; tx: number; tz: number; tyaw: number; stepAcc: number; lx: number; lz: number }>();
+  private monster: MonsterModel;
+  private jsMonster: MonsterModel;
+  private lightPool: THREE.PointLight[] = [];
+  private poolTimer = 0;
+  private fear = 0;
+  private hbTimer = 0; private crackTimer = 3; private mStepAcc = 0;
+  private js: { t: number; fake?: boolean } | null = null;
+  private shake = 0;
+  private doorOpen: Record<string, number> = { '1': 0, '2': 0, '3': 0 };
+  private beacon: THREE.Group;
+  private beaconMat: THREE.MeshBasicMaterial;
+  private dust: THREE.Points;
+  private lastMode = 'patrol'; private stingerCd = 0;
+  private lastObjective = '';
+  private lockerAnim = new Map<string, number>();
+  private alarmRoomLocal = ''; private alarmUntilLocal = 0;
+
+  private cine: CinematicPlayer | null = null;
+  private endingStarted = false; private endingCine = false; private endingDone = false;
+  private spawnPos = { x: 0, z: 0 };
+  private cineHud: HudState['cine'] = null;
+
+  constructor(
+    private container: HTMLElement,
+    private role: Role,
+    private myId: string,
+    private lobby: LobbyPlayer[],
+    private settings: Settings,
+    private net: HostNet | ClientNet | null,
+    private voice: Voice | null,
+    private onHud: (s: HudState) => void,
+    private mode: GameMode = 'play',
+    private onCineEnd: () => void = () => {},
+  ) {
+    this.world = initialWorld(lobby.length);
+    const me = lobby.find((p) => p.id === myId);
+    this.ch = charOf(me?.char ?? settings.char);
+    if (this.touch) this.locked = true;
+
+    this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.touch ? Math.min(1, settings.quality) : settings.quality));
+    this.renderer.setSize(container.clientWidth, container.clientHeight);
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.2 * settings.brightness;
+    const shadows = settings.shadows && !this.touch;
+    this.renderer.shadowMap.enabled = shadows;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(this.renderer.domElement);
+
+    this.scene.background = new THREE.Color('#080a0b');
+    this.scene.fog = new THREE.FogExp2('#090b0c', 0.05 / Math.max(0.6, settings.brightness));
+    this.camera = new THREE.PerspectiveCamera(72, container.clientWidth / container.clientHeight, 0.02, 120);
+    this.scene.add(this.camera);
+    this.scene.add(new THREE.HemisphereLight('#7d8f96', '#2a2420', 0.3 * settings.brightness));
+    this.scene.add(new THREE.AmbientLight('#a0b0b0', 0.07 * settings.brightness));
+
+    this.level = buildLevel(this.items);
+    if (shadows) this.level.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = m.material as THREE.Material; m.castShadow = !mat.transparent; m.receiveShadow = true; } });
+    this.scene.add(this.level.root);
+
+    for (let i = 0; i < (this.touch ? 5 : 8); i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); l.position.set(0, -10, 0); this.scene.add(l); this.lightPool.push(l); }
+
+    this.flash = new THREE.SpotLight('#ffecc8', 0, 30, 0.48, 0.5, 1.4);
+    this.flash.position.set(0.2, -0.2, -0.6);
+    this.flash.castShadow = shadows;
+    this.flash.shadow.mapSize.set(1024, 1024); this.flash.shadow.camera.near = 0.2; this.flash.shadow.bias = -0.0008;
+    this.camera.add(this.flash);
+    const ft = new THREE.Object3D(); ft.position.set(0.1, -0.1, -6); this.camera.add(ft); this.flash.target = ft;
+    this.hands = buildViewHands(this.ch.skin, this.ch.outfit === 'patient' || this.ch.outfit === 'nurse' ? this.ch.skin : this.ch.cloth);
+    this.hands.group.position.set(0.2, -0.2, -0.38); this.hands.group.visible = false;
+    this.camera.add(this.hands.group);
+    this.gun = buildViewGun(this.ch.skin); this.gun.position.set(-0.2, -0.22, -0.4); this.gun.visible = false;
+    this.camera.add(this.gun);
+    this.muzzle = new THREE.PointLight('#ffb060', 0, 8, 2); this.muzzle.position.set(-0.2, -0.18, -0.6); this.camera.add(this.muzzle);
+
+    this.monster = buildMonster();
+    if (shadows) this.monster.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
+    this.scene.add(this.monster.group);
+    this.jsMonster = buildMonster(); this.jsMonster.group.visible = false; this.jsMonster.eyeLight.distance = 2.5;
+    this.camera.add(this.jsMonster.group);
+    this.phantom = buildMonster(); this.phantom.group.visible = false; this.scene.add(this.phantom.group);
+    const jsLight = new THREE.PointLight('#ff4a30', 0, 3, 2); jsLight.position.set(0, 0.3, -0.3); this.camera.add(jsLight); jsLight.name = 'jsLight';
+
+    this.beaconMat = new THREE.MeshBasicMaterial({ map: beamTexture(), color: '#ffd36a', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+    this.beacon = new THREE.Group();
+    const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.5, 16, 1, true), this.beaconMat); bm.position.y = 1.75; bm.rotation.x = Math.PI; this.beacon.add(bm);
+    this.beacon.visible = false; this.scene.add(this.beacon);
+
+    const N = this.touch ? 200 : 450; const dp = new Float32Array(N * 3);
+    for (let i = 0; i < N * 3; i++) dp[i] = (Math.random() - 0.5) * 12;
+    const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
+    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.014, color: '#d8d0c0', transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.dust.frustumCulled = false; this.scene.add(this.dust);
+
+    this.fx = new PostFX(this.renderer, this.scene, this.camera);
+    this.fx.setSize(container.clientWidth, container.clientHeight);
+    if (this.touch) this.fx.bloom.enabled = false;
+
+    this.audio = new AudioEngine();
+    this.audio.setVolume(settings.volume);
+    this.audio.startAmbience();
+    this.audio.startTension();
+
+    const idx = Math.max(0, lobby.findIndex((p) => p.id === myId));
+    const spawns = findAll('S');
+    const sc = cellCenter(spawns[idx % spawns.length].cx, spawns[idx % spawns.length].cz);
+    this.pos.set(sc.x, 0, sc.z);
+    this.spawnPos = { x: sc.x, z: sc.z };
+
+    if (role === 'host' || role === 'solo') {
+      const hostNet = net as HostNet | null;
+      this.sim = new HostSim(lobby, (m) => { this.onServer(m); hostNet?.broadcast(m); });
+      if (hostNet) {
+        hostNet.onMessage = (from, m) => this.sim?.handle(from, m);
+        hostNet.onLeave = (id) => this.sim?.removePlayer(id);
+        hostNet.onJoin = (id) => hostNet.send(id, { t: 'full' });
+      }
+    } else {
+      const c = net as ClientNet;
+      c.onMessage = (m) => this.onServer(m);
+      c.onClose = () => this.pushMsg('Oda sahibiyle bağlantı koptu.', 'warn', 10);
+    }
+    if (voice) lobby.filter((p) => !p.bot && p.id !== myId && p.id > myId).forEach((p) => voice.call(p.id));
+
+    this.bindInput();
+    if (mode === 'trailer') this.cine = new CinematicPlayer(TRAILER);
+    else if (settings.intro) {
+      const shots: Shot[] = INTRO.map((s) => ({ ...s }));
+      const last = shots[shots.length - 1];
+      last.cam = { from: [sc.x, 0.45, sc.z - 0.3], to: [sc.x, EYE, sc.z], lookFrom: [sc.x, 3.0, sc.z - 0.9], lookTo: [sc.x, 1.55, sc.z + 2], fov: 72, roll: 0.25 };
+      this.cine = new CinematicPlayer(shots);
+    } else this.startPlayMessages();
+    this.loop();
+  }
+
+  private startPlayMessages() {
+    this.pushMsg(`${this.ch.name} · ${this.ch.role} — ${this.ch.perk}`, 'info', 7);
+    this.pushMsg('...yine bu yatak. Karanlık. Önce bir fener bul.', 'radio', 6);
+  }
+  skipCinematic() { this.cine?.skip(); }
+
+  private sendHost(m: ToHost) {
+    if (this.sim) this.sim.handle(this.myId, m);
+    else (this.net as ClientNet | null)?.send(m);
+  }
+
+  private onServer(m: ToClient) {
+    if (m.t === 'snap') {
+      this.world = m.world;
+      this.monsterNet = m.monster;
+      const seen = new Set<string>();
+      for (const p of m.players) {
+        seen.add(p.id);
+        this.snapPlayers.set(p.id, p);
+        if (p.id === this.myId) {
+          if (p.downed && !this.downed) { this.downed = true; this.downedAt = performance.now(); }
+          if (!p.downed && this.downed && !this.js) this.downed = false;
+          this.escaped = p.escaped;
+          continue;
+        }
+        let r = this.remote.get(p.id);
+        if (!r) {
+          const m2 = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4]);
+          this.scene.add(m2.group);
+          r = { m: m2, tx: p.x, tz: p.z, tyaw: p.yaw, stepAcc: 0, lx: p.x, lz: p.z };
+          m2.group.position.set(p.x, 0, p.z);
+          this.remote.set(p.id, r);
+        }
+        r.tx = p.x; r.tz = p.z; r.tyaw = p.yaw;
+      }
+      for (const [id, r] of this.remote) if (!seen.has(id)) { this.scene.remove(r.m.group); this.remote.delete(id); this.snapPlayers.delete(id); }
+    } else if (m.t === 'ev') this.onEvent(m.ev);
+  }
+
+  private nameStr(s: string) {
+    const n = this.lobby.find((p) => p.id === this.myId)?.name ?? 'sen';
+    return s.replace(/\{NAME\}/g, n.toLocaleUpperCase('tr-TR')).replace(/\{name\}/g, n);
+  }
+
+  private onEvent(ev: GameEvent) {
+    const a = this.audio;
+    if (this.mode === 'trailer') return;
+    switch (ev.e) {
+      case 'msg': if (ev.text) { this.pushMsg(ev.text, ev.tone ?? 'info', ev.tone === 'warn' ? 7 : 6); if (ev.tone === 'radio') a.static(0.3); } break;
+      case 'jumpscare':
+        if (ev.pid === this.myId) this.startJumpscare();
+        else { const p = this.snapPlayers.get(ev.pid); if (p) a.distantScream(p.x, p.z); this.pushMsg(`${p?.name ?? 'Biri'} yakalandı! Yanına gidip E'ye basılı tut.`, 'warn', 6); }
+        break;
+      case 'revived':
+        if (ev.pid === this.myId) { this.downed = false; this.pushMsg('Biri seni sarstı. Ayağa kalktın.', 'info', 4); }
+        break;
+      case 'respawn':
+        if (ev.pid === this.myId) { this.pos.set(ev.x, 0, ev.z); this.downed = false; this.js = null; this.jsMonster.group.visible = false; this.leaveHide(); this.sanity = Math.max(this.sanity, 50); this.pushMsg('Kendine geldin. O uzaklaşmış... şimdilik.', 'radio', 5); }
+        break;
+      case 'sound':
+        if (ev.s === 'door') a.creak(ev.x, ev.z);
+        else if (ev.s === 'pickup') a.pickup();
+        else if (ev.s === 'breaker' || ev.s === 'fusebox') a.clunk(ev.x, ev.z, true);
+        else if (ev.s === 'generator') a.generator(ev.x, ev.z);
+        else if (ev.s === 'elevator') a.elevator(ev.x, ev.z);
+        else if (ev.s === 'locked') a.locked(ev.x, ev.z);
+        else if (ev.s === 'pour') a.pour(ev.x, ev.z);
+        else if (ev.s === 'locker') {
+          a.lockerDoor(ev.x, ev.z);
+          const l = this.items.find((i) => i.kind === 'locker' && Math.hypot(i.x - ev.x, i.z - ev.z) < 0.2);
+          if (l) this.lockerAnim.set(l.id, performance.now() + 700);
+        } else if (ev.s === 'open') a.drawer(ev.x, ev.z, false);
+        break;
+      case 'mimic': {
+        const d = Math.hypot(ev.x - this.pos.x, ev.z - this.pos.z);
+        if (ev.target !== this.myId && d > 28) break;
+        const tag = this.ch.sensesMimic ? '[TAKLİT] ' : '';
+        if (ev.pa) { a.static(0.5, 0.15); a.speak(ev.text, 0.1, 0.7); this.showSubtitle(`${tag}[ANONS] ${ev.text}`, 6); }
+        else { a.static(0.4, 0.1); a.whisper(ev.x, ev.z, 2.4); a.speak(ev.text, 0.6, 0.8, 0.5); this.pushMsg(`${tag}📻 ${ev.name}: ...${ev.text}`, 'radio', 7); }
+        this.sanity -= 4 * this.ch.sanityMul;
+        break;
+      }
+      case 'file':
+        if (ev.pid === this.myId) {
+          const me = this.lobby.find((p) => p.id === this.myId);
+          this.fileText = FILE_TEXT((me?.name ?? '?').toLocaleUpperCase('tr-TR'), this.ch.role, 9800 + Math.floor(Math.random() * 199)); a.pickup();
+        }
+        break;
+      case 'found': {
+        if (ev.pid !== this.myId) break;
+        const it = this.items.find((i) => i.id === ev.id);
+        if (it) a.drawer(it.x, it.z, it.sub === 'chest' || it.sub === 'cabinet');
+        this.found = { item: ev.item, label: ITEM_LABEL[ev.item] ?? '', id: this.foundId++ }; this.foundUntil = performance.now() + 2600;
+        if (ev.item) a.pickup();
+        if (ev.item === 'battery') this.battery = Math.min(100, this.battery + 60);
+        if (ev.item === 'flashlight') this.pushMsg('El fenerini buldun. [F] ile aç.', 'info', 5);
+        if (ev.item === 'note' && ev.note !== undefined) { const n = NOTES[ev.note]; this.noteOpen = { title: this.nameStr(n.title), body: this.nameStr(n.body) }; this.sanity -= 3; }
+        if (ev.item === 'pill') this.pushMsg('Sakinleştirici aldın. [H] ile kullan — aklını toparlar.', 'info', 5);
+        if (ev.item === 'gun') this.pushMsg('Kurusıkı! [G] / sağ tık ile ateş et — Nöbetçi\'yi 18 sn bayıltır. Iskalarsan O gelir.', 'warn', 8);
+        break;
+      }
+      case 'hide':
+        if (ev.pid === this.myId) {
+          this.hiddenIn = this.items.find((i) => i.id === ev.locker) ?? null;
+          this.hideYaw = ev.yaw + Math.PI; this.yaw = this.hideYaw; this.pitch = 0; this.flOn = false; this.breath = 100;
+          a.muffle(true);
+        }
+        break;
+      case 'unhide':
+        if (ev.pid === this.myId) { this.leaveHide(); this.pos.set(ev.x, 0, ev.z); this.yaw = ev.yaw; }
+        break;
+      case 'shot':
+        if (ev.pid !== this.myId) a.remoteShot(ev.x, ev.z);
+        if (ev.hit) setTimeout(() => a.monsterShriek(this.monsterNet.x, this.monsterNet.z), 120);
+        break;
+      case 'alarm':
+        this.alarmRoomLocal = ev.room; this.alarmUntilLocal = performance.now() + 12000;
+        a.alarm(ev.x, ev.z);
+        if (roomAt(this.pos.x, this.pos.z)?.id === ev.room) { this.sanity -= 12; this.shake = 0.4; a.stinger(0.4); }
+        break;
+      case 'pill':
+        if (ev.pid === this.myId) { this.sanity = Math.min(100, this.sanity + 45); this.pushMsg('Hapı yuttun. Sesler biraz uzaklaştı.', 'info', 4); }
+        break;
+    }
+  }
+
+  private leaveHide() { if (this.hiddenIn) { this.hiddenIn = null; this.audio.muffle(false); this.holding = false; } }
+
+  private showSubtitle(t: string, sec: number) { this.subtitle = t; this.subtitleUntil = performance.now() + sec * 1000; }
+  private pushMsg(text: string, tone: HudMsg['tone'], sec: number) {
+    this.messages.push({ id: this.msgId++, text, tone, until: performance.now() + sec * 1000 });
+    if (this.messages.length > 5) this.messages.shift();
+  }
+
+  // ---------------------------------------------------------------- girdi (klavye + dokunmatik)
+  press(a: Action) {
+    this.audio.resume();
+    if (this.cine) { this.skipCinematic(); return; }
+    if (this.noteOpen || this.fileText) { if (a === 'interact' || a === 'journal') { this.noteOpen = null; this.fileText = null; } return; }
+    this.held.add(a);
+    if (a === 'journal') { this.journal = !this.journal; return; }
+    if (this.downed || this.js || this.escaped) return;
+    switch (a) {
+      case 'flash':
+        if (this.hiddenIn) return;
+        if (!this.world.flashlights[this.myId]) { this.pushMsg('Fenerin yok — komodinleri ara.', 'info', 3); break; }
+        if (this.battery <= 0) { this.audio.click(); break; }
+        this.flOn = !this.flOn; this.audio.click(); break;
+      case 'interact': this.tryInteract(); break;
+      case 'crouch': this.crouch = !this.crouch; break;
+      case 'shoot': this.shoot(); break;
+      case 'pill': if (this.world.pills > 0) this.sendHost({ t: 'pill' }); else this.pushMsg('Sakinleştiricin yok.', 'info', 2); break;
+      case 'talk': if (this.voice?.stream) { this.talking = true; this.voice.setTalking(true); this.audio.static(0.1, 0.06); } break;
+    }
+  }
+  release(a: Action) {
+    this.held.delete(a);
+    if (a === 'talk' && this.talking) { this.talking = false; this.voice?.setTalking(false); this.audio.static(0.08, 0.05); }
+  }
+  setMove(x: number, y: number, run: boolean) { this.move.x = x; this.move.y = y; this.move.run = run; }
+  look(dx: number, dy: number) {
+    if (this.js || this.cine) return;
+    const s = 0.0022 * this.settings.sens;
+    this.yaw -= dx * s;
+    this.pitch = Math.max(-1.4, Math.min(1.4, this.pitch - dy * s));
+    if (this.hiddenIn) { let d = this.yaw - this.hideYaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; this.yaw = this.hideYaw + Math.max(-0.5, Math.min(0.5, d)); this.pitch = Math.max(-0.4, Math.min(0.3, this.pitch)); }
+    this.tLook += (Math.abs(dx) + Math.abs(dy)) * s;
+  }
+
+  private static KEYMAP: Record<string, Action> = { KeyE: 'interact', KeyF: 'flash', KeyG: 'shoot', KeyC: 'crouch', KeyR: 'charge', Tab: 'journal', Space: 'breath', KeyH: 'pill', KeyV: 'talk' };
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
+    if (e.repeat) return;
+    this.keys.add(e.code);
+    if (e.code === 'Escape' && (this.noteOpen || this.fileText)) { this.noteOpen = null; this.fileText = null; return; }
+    if (this.cine && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { this.skipCinematic(); return; }
+    const act = Game.KEYMAP[e.code]; if (act) this.press(act);
+  };
+  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); const act = Game.KEYMAP[e.code]; if (act) this.release(act); };
+  private onMouseMove = (e: MouseEvent) => { if (!this.locked || this.touch) return; this.look(e.movementX, e.movementY); };
+  private onMouseDown = (e: MouseEvent) => { if (this.touch || !this.locked) return; if (e.button === 2) this.press('shoot'); };
+  private onLockChange = () => { if (this.touch) return; this.locked = document.pointerLockElement === this.renderer.domElement; if (!this.locked) { this.keys.clear(); this.held.clear(); } };
+  private onResize = () => {
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h); this.fx.setSize(w, h);
+  };
+  requestLock = () => { this.audio.resume(); if (this.mode === 'play' && !this.touch) this.renderer.domElement.requestPointerLock?.(); };
+  private preventCtx = (e: Event) => e.preventDefault();
+
+  private bindInput() {
+    window.addEventListener('keydown', this.onKeyDown);
+    window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('mousemove', this.onMouseMove);
+    window.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('resize', this.onResize);
+    window.addEventListener('contextmenu', this.preventCtx);
+    document.addEventListener('pointerlockchange', this.onLockChange);
+    this.renderer.domElement.addEventListener('click', this.requestLock);
+  }
+
+  // ---------------------------------------------------------------- etkileşim
+  private lookDir() { return new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch)); }
+
+  private findTarget(): { kind: 'item' | 'revive'; id: string; text: string; it?: Interactable } | null {
+    if (this.hiddenIn) return { kind: 'item', id: this.hiddenIn.id, text: '[E] Dolaptan çık', it: this.hiddenIn };
+    const ld = this.lookDir();
+    let best: { kind: 'item' | 'revive'; id: string; text: string; it?: Interactable } | null = null, bestS = -1;
+    for (const it of this.items) {
+      const p = promptFor(it, this.world, this.myId);
+      if (!p) continue;
+      const dx = it.x - this.pos.x, dy = it.y - (this.pos.y + this.eye), dz = it.z - this.pos.z;
+      const d = Math.hypot(dx, dy, dz);
+      if (d > 2.3) continue;
+      const dot = (dx * ld.x + dy * ld.y + dz * ld.z) / d;
+      if (dot < 0.5 && d > 1.1) continue;
+      const s = dot - d * 0.25;
+      if (s > bestS) { bestS = s; best = { kind: 'item', id: it.id, text: p, it }; }
+    }
+    for (const p of this.snapPlayers.values()) {
+      if (p.id === this.myId || !p.downed) continue;
+      if (Math.hypot(p.x - this.pos.x, p.z - this.pos.z) < 2.3) return { kind: 'revive', id: p.id, text: `[E basılı] ${p.name} adlı kişiyi kaldır` };
+    }
+    return best;
+  }
+
+  private holdTime(t: ReturnType<Game['findTarget']>): number {
+    if (!t) return 0;
+    if (t.kind === 'revive') return 3 * this.ch.revive;
+    const it = t.it!;
+    if (it.kind === 'container') return SEARCH_TIME[it.sub!] * this.ch.searchMul;
+    if (it.kind === 'generator' && this.world.fuelPoured >= 2) return 2.2;
+    return 0;
+  }
+
+  private tryInteract() {
+    const t = this.findTarget();
+    if (!t || t.kind !== 'item') return;
+    if (this.holdTime(t) > 0) return;
+    this.sendHost({ t: 'interact', id: t.id });
+  }
+
+  private shoot() {
+    const w = this.world;
+    if (w.gunOwner !== this.myId) { if (w.gunOwner) this.pushMsg('Tabanca başkasında.', 'info', 2); return; }
+    if (this.hiddenIn) return;
+    if (w.ammo <= 0) { this.audio.click(); this.pushMsg('Fişek kalmadı.', 'info', 2); return; }
+    this.gunAnim = 1; this.audio.gunshot(); this.shake = 0.35;
+    this.muzzle.intensity = 30;
+    this.sendHost({ t: 'shoot', yaw: this.yaw, pitch: this.pitch });
+  }
+
+  private startJumpscare(fake = false) {
+    this.js = { t: 0, fake };
+    if (!fake) { this.downed = true; this.downedAt = performance.now(); this.flOn = false; this.crouch = false; this.leaveHide(); this.audio.scream(); this.sanity -= 15; }
+    else this.audio.stinger(0.5);
+    this.jsMonster.group.visible = true;
+    this.fileText = null; this.noteOpen = null; this.journal = false;
+  }
+
+  private collide() {
+    const doors = this.world.doors;
+    for (let iter = 0; iter < 2; iter++) {
+      const { cx, cz } = toCell(this.pos.x, this.pos.z);
+      for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
+        if (!isSolid(x, z, doors)) continue;
+        this.pushOut(x * CELL, x * CELL + CELL, z * CELL, z * CELL + CELL);
+      }
+      for (const b of this.level.colliders) {
+        if (Math.abs(b.minX - this.pos.x) > 3.5 || Math.abs(b.minZ - this.pos.z) > 3.5) continue;
+        this.pushOut(b.minX, b.maxX, b.minZ, b.maxZ);
+      }
+    }
+  }
+  private pushOut(minX: number, maxX: number, minZ: number, maxZ: number) {
+    const px = this.pos.x, pz = this.pos.z;
+    const qx = Math.max(minX, Math.min(px, maxX)), qz = Math.max(minZ, Math.min(pz, maxZ));
+    const dx = px - qx, dz = pz - qz, d2 = dx * dx + dz * dz;
+    if (d2 > RADIUS * RADIUS) return;
+    if (d2 > 1e-8) { const d = Math.sqrt(d2), k = (RADIUS - d) / d; this.pos.x += dx * k; this.pos.z += dz * k; }
+    else {
+      const l = px - minX, r = maxX - px, t = pz - minZ, b = maxZ - pz, m = Math.min(l, r, t, b);
+      if (m === l) this.pos.x = minX - RADIUS; else if (m === r) this.pos.x = maxX + RADIUS;
+      else if (m === t) this.pos.z = minZ - RADIUS; else this.pos.z = maxZ + RADIUS;
+    }
+  }
+
+  private objectiveInfo(): { title: string; hint: string; target: { x: number; y: number; z: number; label: string } | null } {
+    const w = this.world;
+    const it = (k: string) => this.items.find((i) => i.kind === k)!;
+    const T = (i: Interactable, label: string) => ({ x: i.x, y: i.y + 0.4, z: i.z, label });
+    if (w.ended) return { title: '', hint: '', target: null };
+    if (w.stage === 1) {
+      if (!w.flashlights[this.myId]) return { title: 'El fenerini bul', hint: 'Zifiri karanlık. Yatakların yanındaki komodinlerin çekmecelerini ara (E basılı).', target: null };
+      if (!w.fileRead) return { title: 'Koğuştan çıkış yolu ara', hint: 'Duvardaki panoda bir dosya var... ve kapının yanında acil şalter olmalı.', target: null };
+      return { title: 'Acil şalteri indir', hint: 'Koğuş kapısının yanındaki kırmızı şeritli kutu.', target: null };
+    }
+    if (w.stage === 2) {
+      if (w.fuses >= 3) return { title: 'Sigortaları kutuya tak', hint: 'Alt koridordaki sarı şeritli sigorta kutusu — kazan dairesi kapısının yanında.', target: T(it('fusebox'), 'SİGORTA KUTUSU') };
+      return { title: `Asansör sigortalarını bul (${w.fuses}/3)`, hint: 'Odaları ara: çekmeceler, sandıklar, dosya dolapları. Odada süre dolarsa O gelir. Benzin bidonu ve kurusıkı da işine yarar.', target: null };
+    }
+    if (w.stage === 3) {
+      if (w.fuelPoured < 2) {
+        if (w.fuel > 0) return { title: `Benzini jeneratöre dök (${w.fuelPoured}/2)`, hint: 'Kazan dairesinin ortasındaki jeneratör.', target: T(it('generator'), 'JENERATÖR') };
+        return { title: `Benzin bidonu bul (${w.fuelPoured}/2 dökülü)`, hint: 'Bir bidon kazan dairesinin sandık ya da dolaplarında olmalı. Diğeri hastanenin bir odasında...', target: null };
+      }
+      if (!w.generator) return { title: 'Jeneratörü çalıştır', hint: 'Basılı tut. Çok gürültülü — O hemen gelir. Hazır ol.', target: T(it('generator'), 'JENERATÖR') };
+      const el = it('elevator');
+      if (!w.elevatorCalled) return { title: 'Asansörü çağır', hint: 'Asansör kapısının yanındaki panel.', target: T(el, 'PANEL') };
+      const c = cellCenter(14, 23);
+      if (!w.doors['3']) return { title: `Asansörü bekle (${Math.ceil(Math.max(0, w.elevatorArrive - w.time))} sn)`, hint: 'O sizi avlıyor. Saklan, kaç, kurusıkıyı kullan.', target: { x: el.x, y: 1.4, z: el.z, label: 'ASANSÖR' } };
+      return { title: 'ASANSÖRE BİN!', hint: 'Kimseyi bırakma. Herkes binerse kapı hemen kapanır.', target: { x: c.x, y: 1.2, z: c.z, label: 'ASANSÖR' } };
+    }
+    return { title: '', hint: '', target: null };
+  }
+
+  private objectives(): { text: string; done: boolean; tip?: boolean; head?: boolean }[] {
+    const w = this.world;
+    const coop = this.lobby.length > 1;
+    type O = { text: string; done: boolean; tip?: boolean; head?: boolean };
+    const o: O[] = [];
+    const H = (text: string, done: boolean) => o.push({ text, done, head: true });
+    const S = (text: string, done: boolean) => o.push({ text, done });
+    const T = (text: string) => o.push({ text, done: false, tip: true });
+    H('I. UYANIŞ — Karantina Koğuşu', w.stage > 1);
+    if (w.stage === 1) {
+      S('Yatakların yanındaki komodinlerin çekmecelerini ara (E basılı tut)', !!w.flashlights[this.myId]);
+      S('Bulduğun feneri aç (F)', this.flOn || w.breaker);
+      S('Duvardaki panodaki hasta dosyasını oku', w.fileRead);
+      S('Koğuş kapısının yanındaki acil şalteri indir (E)', w.breaker);
+      T('Karanlıkta aklın azalır — fenerini açık tut.');
+    }
+    H('II. SİGORTALAR — Hastane odaları', w.stage > 2);
+    if (w.stage === 2) {
+      S('Odalara gir: çekmeceleri, masaları, sandıkları ve dosya dolaplarını ara (E basılı)', w.fuses >= 3);
+      S(`Asansör sigortalarını topla (${w.fuses}/3)`, w.fuses >= 3);
+      S('Sigortaları alt koridordaki sarı şeritli sigorta kutusuna tak (E)', w.fusesInstalled);
+      S(`İleride lazım: benzin bidonu (${w.fuel}/2)`, w.fuel >= 2);
+      S('Güvenlik odasındaki kurusıkıyı bul', !!w.gunOwner);
+      T('Odada süre işler — süre dolmadan çık, yoksa O gelir.');
+      T(coop ? 'O yaklaşırsa metal dolaba saklan — her odada herkese yetecek dolap var. BOŞLUK ile nefesini tut.' : 'O yaklaşırsa metal dolaba saklan, BOŞLUK ile nefesini tut.');
+      T('Notları oku — hikâyenin parçaları onlarda.');
+    }
+    H('III. JENERATÖR & KAÇIŞ — Kazan Dairesi', !!w.ended && w.ended.reason === 'escape');
+    if (w.stage === 3) {
+      S(`Benzin bidonlarını bul — biri kazan dairesindeki sandık/dolaplarda (${w.fuel + w.fuelPoured}/2)`, w.fuel + w.fuelPoured >= 2);
+      S(`Benzini jeneratöre dök (${w.fuelPoured}/2)`, w.fuelPoured >= 2);
+      S('Jeneratörü çalıştır (E basılı — çok gürültülü!)', w.generator);
+      S('Asansör kapısının yanındaki panelden asansörü çağır (E)', w.elevatorCalled);
+      S('30 saniye hayatta kal', !!w.doors['3']);
+      S(coop ? 'Herkesle birlikte asansöre bin — kimseyi bırakma' : 'Asansöre bin', !!w.ended);
+      T('Kurusıkı Nöbetçi\'yi 18 saniye bayıltır. Iskalarsan O sana gelir.');
+    }
+    return o;
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    const t = this.clock.elapsedTime;
+    this.sim?.tick(dt);
+    this.update(dt, t);
+    this.fx.render();
+  };
+
+  private updateCinematic(dt: number, t: number) {
+    const f = this.cine!.update(dt);
+    if (!f) {
+      this.cine = null; this.cineHud = null;
+      this.fx.set('uBlack', 0); this.fx.set('uLids', 0); this.fx.set('uGlitch', 0); this.fx.set('uFlash', 0);
+      this.audio.drone(false);
+      if (this.mode === 'trailer') { this.onCineEnd(); return; }
+      if (this.endingCine) { this.endingCine = false; this.endingDone = true; this.fx.set('uBlack', 0.55); this.emitHud(null, 0); return; }
+      this.camera.fov = 72; this.camera.updateProjectionMatrix();
+      this.startPlayMessages();
+      this.requestLock();
+      return;
+    }
+    const a = this.audio;
+    if (f.started) for (const s of f.shot.sfx ?? []) {
+      if (s === 'drone') a.drone(true); else if (s === 'droneOff') a.drone(false);
+      else if (s === 'stinger') a.stinger(0.6); else if (s === 'boom') a.boom(1);
+      else if (s === 'riser') a.riser(1.4); else if (s === 'scream') a.scream();
+      else if (s === 'static') a.static(0.8, 0.1); else if (s === 'moan') a.moan(this.camera.position.x + 3, this.camera.position.z - 3);
+      else if (s === 'lullaby') a.lullaby(this.camera.position.x + 8, this.camera.position.z);
+      else if (s === 'heartbeat') { a.heartbeat(0.5); setTimeout(() => a.heartbeat(0.4), 900); setTimeout(() => a.heartbeat(0.3), 1800); }
+      else if (s === 'creak') a.creak(this.camera.position.x, this.camera.position.z);
+      else if (s === 'slam') a.doorSlam(this.camera.position.x, this.camera.position.z - 2);
+      else if (s === 'rumble') a.rumble(f.shot.dur);
+      else if (s === 'ding') a.elevator(this.camera.position.x, this.camera.position.z);
+    }
+    if (f.shot.type && f.title && Math.random() < 0.25) a.typeKey();
+    if (f.cam) {
+      const sh = f.cam.shake;
+      this.camera.position.set(f.cam.pos[0] + (Math.random() - 0.5) * sh * 0.06, f.cam.pos[1] + (Math.random() - 0.5) * sh * 0.06, f.cam.pos[2]);
+      this.camera.up.set(Math.sin(f.cam.roll), Math.cos(f.cam.roll), 0);
+      this.camera.lookAt(f.cam.look[0], f.cam.look[1], f.cam.look[2]);
+      this.camera.up.set(0, 1, 0);
+      this.camera.fov = f.cam.fov; this.camera.updateProjectionMatrix();
+    }
+    const mg = this.monster.group;
+    if (f.monster) {
+      mg.visible = true; mg.position.set(f.monster.x, 0, f.monster.z); mg.rotation.y = f.monster.yaw;
+      this.monster.update(t, dt, f.monster.speed, f.monster.agitated, f.monster.scare);
+      a.setMonster(f.monster.x, f.monster.z, 1, f.monster.agitated);
+      if (f.monster.speed > 0.3) { this.mStepAcc += f.monster.speed * dt; if (this.mStepAcc > 1.1) { this.mStepAcc = 0; a.monsterStep(f.monster.x, f.monster.z, 1); } }
+    } else { mg.visible = false; a.setMonster(0, 0, 0, false); }
+    this.flash.intensity = 0; this.hands.group.visible = false; this.gun.visible = false;
+    if (f.door3 !== null) {
+      const d3 = this.level.doors['3'];
+      d3?.mesh.children.forEach((c) => { if (c.name === 'L') c.position.x = -CELL / 4 - f.door3! * CELL / 2; if (c.name === 'R') c.position.x = CELL / 4 + f.door3! * CELL / 2; });
+      this.doorOpen['3'] = f.door3;
+    }
+    if (this.endingCine) for (const r of this.remote.values()) r.m.group.visible = false;
+    this.fx.set('uBlack', f.black); this.fx.set('uLids', f.lids); this.fx.set('uGlitch', f.glitch);
+    this.fx.flashColor(1, 0.25, 0.15); this.fx.set('uFlash', f.flash);
+    this.fx.set('uTime', t); this.fx.set('uFear', f.monster ? 0.6 : 0.15); this.fx.set('uDown', 0);
+    this.updateLights(dt, t, mg.position, f.monster ? 1 : 0);
+    this.updateDust(dt);
+    const ld = new THREE.Vector3(); this.camera.getWorldDirection(ld);
+    a.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, ld.x, ld.y, ld.z);
+    a.setListenerPos(this.camera.position.x, this.camera.position.z);
+    this.cineHud = { caption: f.caption, title: f.title, sub: f.sub, skippable: true };
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) { this.hudTimer = 0.05; this.emitHud(null, 0); }
+  }
+
+  private update(dt: number, t: number) {
+    if (this.world.ended && this.mode === 'play' && !this.endingStarted && !this.cine) {
+      this.endingStarted = true; this.endingCine = true;
+      this.leaveHide(); this.flOn = false; this.js = null; this.jsMonster.group.visible = false;
+      this.fx.set('uDown', 0); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
+      if (document.pointerLockElement) document.exitPointerLock();
+      this.cine = new CinematicPlayer(this.endingShots());
+    }
+    if (this.cine) { this.updateCinematic(dt, t); return; }
+    if (this.endingDone) {
+      this.fx.set('uTime', t); this.updateDust(dt);
+      this.hudTimer -= dt; if (this.hudTimer <= 0) { this.hudTimer = 0.2; this.emitHud(null, 0); }
+      return;
+    }
+    const a = this.audio;
+    const w = this.world;
+    const ch = this.ch;
+    const hasFl = !!w.flashlights[this.myId];
+    if (!hasFl) this.flOn = false;
+    const now = performance.now();
+
+    let moving = false, running = false;
+    const canMove = !this.downed && !this.js && !this.escaped && !w.ended && !this.fileText && !this.noteOpen && !this.hiddenIn;
+    this.charging = canMove && hasFl && this.held.has('charge');
+    if (canMove) {
+      let f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - this.move.y;
+      let s = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + this.move.x;
+      f = Math.max(-1, Math.min(1, f)); s = Math.max(-1, Math.min(1, s));
+      const mag = Math.min(1, Math.hypot(f, s));
+      moving = mag > 0.1;
+      const wantRun = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.move.run;
+      running = moving && wantRun && !this.exhausted && !this.crouch && !this.charging && f > 0.3;
+      let speed = (this.crouch ? 1.3 : running ? ch.runSpeed : 2.5) * (this.touch && !running ? Math.max(0.4, mag) : 1);
+      if (this.charging) speed *= 0.55;
+      const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw);
+      const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+      let mx = fx * f + rx * s, mz = fz * f + rz * s;
+      const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
+      const k = Math.min(1, dt * 10);
+      this.vel.x += (mx * speed * (moving ? 1 : 0) - this.vel.x) * k;
+      this.vel.y += (mz * speed * (moving ? 1 : 0) - this.vel.y) * k;
+    } else this.vel.multiplyScalar(0.7);
+    const ox = this.pos.x, oz = this.pos.z;
+    if (!this.hiddenIn) { this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; this.collide(); }
+    else { this.pos.x = this.hiddenIn.x; this.pos.z = this.hiddenIn.z; }
+    this.tMoved += Math.hypot(this.pos.x - ox, this.pos.z - oz);
+
+    if (running) { this.stamina -= (15 / ch.staminaMul) * dt; if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; a.gasp(); } }
+    else { this.stamina = Math.min(100, this.stamina + (moving ? 10 : 17) * dt); if (this.stamina > 30) this.exhausted = false; }
+
+    if (this.flOn) { this.battery -= 0.55 * ch.batteryDrain * dt; if (this.battery <= 0) { this.battery = 0; this.flOn = false; a.click(); this.pushMsg('Fenerin pili bitti. [R] basılı tutarak şarj et.', 'info', 4); } }
+    if (this.charging) this.battery = Math.min(100, this.battery + (ch.batteryDrain < 1 ? 12 : 8) * dt);
+    a.setCrank(this.charging);
+
+    const spd = Math.hypot(this.vel.x, this.vel.y);
+    if (spd > 0.4) {
+      this.stepAcc += spd * dt; this.bob += spd * dt * 2.4;
+      if (this.stepAcc > (running ? 1.2 : this.crouch ? 0.7 : 0.8)) { this.stepAcc = 0; a.footstep(running, this.crouch); }
+    }
+    const targetEye = this.downed ? 0.35 : this.crouch ? CROUCH_EYE : this.hiddenIn ? 1.55 : EYE;
+    this.eye += (targetEye - this.eye) * Math.min(1, dt * 8);
+
+    // saklanma — nefes
+    let danger = 0;
+    if (this.hiddenIn) {
+      const md0 = Math.hypot(this.monsterNet.x - this.pos.x, this.monsterNet.z - this.pos.z);
+      danger = Math.max(0, 1 - md0 / 6);
+      this.gaspLock = Math.max(0, this.gaspLock - dt);
+      const want = this.held.has('breath') && this.gaspLock <= 0;
+      if (want && this.breath > 0) { this.holding = true; this.breath -= 20 * dt; if (this.breath <= 0) { this.breath = 0; this.holding = false; this.gaspLock = 2; a.gasp(); } }
+      else { this.holding = false; this.breath = Math.min(100, this.breath + 14 * dt); if (danger > 0.3 && Math.random() < dt * 0.8) a.ownBreath(danger); }
+    } else this.holding = false;
+
+    // etkileşim — basılı tutma
+    const tgt = (canMove || this.hiddenIn) ? this.findTarget() : null;
+    const ht = this.holdTime(tgt);
+    if (tgt && ht > 0 && this.held.has('interact')) {
+      if (this.progressTarget !== tgt.id) { this.progressTarget = tgt.id; this.progress = 0; }
+      this.progress += dt / ht;
+      if (Math.random() < dt * 8) a.searchRustle();
+      if (this.progress >= 1) {
+        if (tgt.kind === 'revive') this.sendHost({ t: 'revive', target: tgt.id });
+        else this.sendHost({ t: 'interact', id: tgt.id });
+        this.progress = 0; this.progressTarget = '';
+      }
+    } else { this.progress = 0; this.progressTarget = ''; }
+
+    this.sendTimer -= dt;
+    if (this.sendTimer <= 0) {
+      this.sendTimer = 1 / 20;
+      this.sendHost({ t: 'state', p: { x: this.pos.x, y: 0, z: this.pos.z, yaw: this.yaw, pitch: this.pitch, fl: this.flOn, run: running, crouch: this.crouch, moving: spd > 0.5, holding: this.holding } });
+    }
+
+    // kamera
+    const jsLight = this.camera.getObjectByName('jsLight') as THREE.PointLight;
+    if (this.js) this.updateJumpscare(dt, t);
+    else {
+      jsLight.intensity = 0; this.jsMonster.group.visible = false;
+      this.fx.set('uFlash', 0); this.fx.set('uGlitch', this.sanity < 25 && Math.random() < 0.03 ? 0.4 : 0); this.fx.set('uBlack', 0);
+      const bobY = Math.sin(this.bob * 2) * 0.03 * Math.min(1, spd / 3);
+      const bobX = Math.cos(this.bob) * 0.02 * Math.min(1, spd / 3);
+      let cx = this.pos.x + bobX, cz = this.pos.z;
+      if (this.hiddenIn) { cx = this.hiddenIn.x + Math.sin(this.hiddenIn.face) * 0.12; cz = this.hiddenIn.z + Math.cos(this.hiddenIn.face) * 0.12; }
+      this.camera.position.set(cx, this.eye + bobY, cz);
+      const sanRoll = this.sanity < 30 ? Math.sin(t * 0.7) * (30 - this.sanity) * 0.002 : 0;
+      this.camera.rotation.set(this.pitch, this.yaw, this.downed ? 0.5 : sanRoll, 'YXZ');
+      this.camera.fov += ((running ? 78 : this.hiddenIn ? 62 : 72) - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.updateProjectionMatrix();
+      if (this.shake > 0) { this.shake -= dt; this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.1; this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.1; }
+    }
+
+    // fener & silah
+    let flick = 1;
+    if (this.flOn && this.battery < 15) flick = Math.random() < 0.03 + (15 - this.battery) * 0.004 ? 0.1 : 1;
+    const md = Math.hypot(this.monsterNet.x - this.pos.x, this.monsterNet.z - this.pos.z);
+    if (this.flOn && md < 7) flick *= Math.random() < (7 - md) * 0.04 ? 0.15 : 1;
+    const batK = 0.55 + 0.45 * Math.min(1, this.battery / 30);
+    this.flash.intensity = this.flOn ? 36 * flick * batK : 0;
+    this.flash.distance = 30 * batK;
+    this.hands.group.visible = hasFl && !this.downed && !this.js && !this.hiddenIn;
+    this.hands.group.position.set(0.2 + Math.cos(this.bob) * 0.008, -0.2 + Math.sin(this.bob * 2) * 0.01 - (this.charging ? 0.05 : 0), -0.38);
+    this.hands.group.rotation.z = this.charging ? Math.sin(t * 25) * 0.08 : 0;
+    this.hands.lens.color.setScalar(this.flOn ? flick : 0.08);
+    this.gun.visible = w.gunOwner === this.myId && !this.downed && !this.js && !this.hiddenIn;
+    this.gunAnim = Math.max(0, this.gunAnim - dt * 4);
+    this.gun.position.set(-0.2, -0.22 + this.gunAnim * 0.05, -0.4 + this.gunAnim * 0.08);
+    this.gun.rotation.x = this.gunAnim * 0.5;
+    this.muzzle.intensity = Math.max(0, this.muzzle.intensity - dt * 300);
+
+    // uzak oyuncular
+    for (const [id, r] of this.remote) {
+      const p = this.snapPlayers.get(id); if (!p) continue;
+      const g = r.m.group;
+      const k = Math.min(1, dt * 10);
+      g.position.x += (r.tx - g.position.x) * k; g.position.z += (r.tz - g.position.z) * k;
+      let dy = r.tyaw - g.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      g.rotation.y += dy * k;
+      g.visible = (!p.escaped || !!w.ended) && !w.hidden[p.id];
+      r.m.update(dt, p.moving, p.run, p.crouch, p.downed, p.pitch);
+      r.m.flash.intensity = p.fl && !p.downed ? 45 : 0;
+      (r.m.flashLens.material as THREE.MeshBasicMaterial).color.setScalar(p.fl ? 1 : 0.1);
+      const moved = Math.hypot(g.position.x - r.lx, g.position.z - r.lz);
+      r.lx = g.position.x; r.lz = g.position.z; r.stepAcc += moved;
+      if (r.stepAcc > (p.run ? 1.2 : 0.8) && !p.crouch) { r.stepAcc = 0; a.remoteStep(g.position.x, g.position.z, p.run); }
+    }
+
+    // canavar
+    const mg = this.monster.group;
+    const mk = Math.min(1, dt * 8);
+    mg.position.x += (this.monsterNet.x - mg.position.x) * mk;
+    mg.position.z += (this.monsterNet.z - mg.position.z) * mk;
+    let my = this.monsterNet.yaw - mg.rotation.y; while (my > Math.PI) my -= Math.PI * 2; while (my < -Math.PI) my += Math.PI * 2;
+    mg.rotation.y += my * mk;
+    const stunned = this.monsterNet.mode === 'stunned';
+    const agitated = this.monsterNet.mode === 'chase' || this.monsterNet.mode === 'hunt';
+    this.monster.update(t, dt, this.monsterNet.speed, agitated, false, stunned);
+    mg.visible = !this.js;
+
+    const mdist = Math.hypot(mg.position.x - this.pos.x, mg.position.z - this.pos.z);
+    const los = mdist < 26 && lineOfSight(this.pos.x, this.pos.z, mg.position.x, mg.position.z, w.doors);
+    const targetFear = w.ended || stunned ? 0 : Math.max(0, 1 - mdist / 18) * (los ? 1 : 0.55) * (agitated ? 1.25 : 0.8);
+    this.fear += (Math.min(1, targetFear) - this.fear) * Math.min(1, dt * 2);
+    a.setMonster(mg.position.x, mg.position.z, stunned ? 0.2 : Math.max(0, 1 - mdist / 15), agitated);
+    a.setTension(Math.max(this.fear, (100 - this.sanity) / 130));
+    this.stingerCd -= dt;
+    if (agitated && this.lastMode !== this.monsterNet.mode && mdist < 22 && this.stingerCd <= 0 && !this.downed) { a.stinger(0.55); this.stingerCd = 14; this.shake = 0.3; }
+    this.lastMode = this.monsterNet.mode;
+    if (this.monsterNet.speed > 0.3) { this.mStepAcc += this.monsterNet.speed * dt; if (this.mStepAcc > 1.0) { this.mStepAcc = 0; a.monsterStep(mg.position.x, mg.position.z, agitated ? 1 : 0.6); } }
+    this.crackTimer -= dt;
+    if (this.crackTimer <= 0 && mdist < 15 && !stunned) { a.jointCrack(mg.position.x, mg.position.z); this.crackTimer = 1 + (mdist / 15) * 5 + Math.random() * 2; }
+    this.hbTimer -= dt;
+    const hb = Math.max(this.fear, this.sanity < 40 ? (40 - this.sanity) / 60 : 0);
+    if (hb > 0.12 && this.hbTimer <= 0 && !w.ended) { a.heartbeat(0.15 + hb * 0.55); this.hbTimer = 1.15 - hb * 0.8; }
+
+    this.updateLights(dt, t, mg.position, stunned ? 0 : 1);
+    this.updateDust(dt);
+    this.updateSanity(dt, t, mdist, los, agitated);
+
+    // kapılar, kaplar, dolaplar
+    for (const id of ['1', '2', '3'] as const) {
+      const d = this.level.doors[id]; if (!d) continue;
+      this.doorOpen[id] += ((w.doors[id] ? 1 : 0) - this.doorOpen[id]) * Math.min(1, dt * 1.5);
+      const o = this.doorOpen[id];
+      if (id === '3') d.mesh.children.forEach((c) => { if (c.name === 'L') c.position.x = -CELL / 4 - o * CELL / 2; if (c.name === 'R') c.position.x = CELL / 4 + o * CELL / 2; });
+      else { const p = d.mesh.getObjectByName('P'); if (p) p.position.y = WALL_H / 2 + o * (WALL_H - 0.25); }
+    }
+    for (const [id, c] of this.level.containers) {
+      const target = w.opened[id] !== undefined ? 1 : 0;
+      if (c.open === target) continue;
+      c.open += (target - c.open) * Math.min(1, dt * 6); if (Math.abs(target - c.open) < 0.01) c.open = target;
+      if (c.sub === 'chest') c.part.rotation.x = -1.2 * c.open;
+      else c.part.position.z = (c.sub === 'cabinet' ? 0.38 : c.sub === 'desk' ? 0.35 : 0.28) * c.open;
+    }
+    for (const [id, l] of this.level.lockers) {
+      const target = now < (this.lockerAnim.get(id) ?? 0) ? 1 : 0;
+      l.open += (target - l.open) * Math.min(1, dt * 10);
+      l.door.rotation.y = -1.6 * l.open;
+      l.door.visible = this.hiddenIn?.id !== id;
+    }
+    const breakerIt = this.items.find((i) => i.kind === 'breaker');
+    const lever = breakerIt && this.level.root.getObjectByName(breakerIt.id)?.getObjectByName('lever');
+    if (lever) lever.rotation.x += ((w.breaker ? 2.6 : 0) - lever.rotation.x) * Math.min(1, dt * 8);
+    const genIt = this.items.find((i) => i.kind === 'generator');
+    const genG = genIt && this.level.root.getObjectByName(genIt.id);
+    if (genG && genIt) { const panel = genG.getObjectByName('panel') as THREE.Mesh; (panel.material as THREE.MeshStandardMaterial).emissiveIntensity = w.generator ? 2 : 0.15; genG.position.x = genIt.x + (w.generator ? Math.sin(t * 60) * 0.004 : 0); }
+    const elIt = this.items.find((i) => i.kind === 'elevator');
+    const elG = elIt && this.level.root.getObjectByName(elIt.id);
+    if (elG) { const b = elG.getObjectByName('btn') as THREE.Mesh; (b.material as THREE.MeshStandardMaterial).emissiveIntensity = w.elevatorCalled ? 2 + Math.sin(t * 8) : w.generator ? 0.8 : 0.05; }
+    const pulse = 0.5 + Math.sin(t * 3) * 0.3;
+    this.level.glowMats.forEach((m) => (m.emissiveIntensity = pulse));
+
+    // görev & işaretçi
+    const obj = this.objectiveInfo();
+    const key = obj.title.split('(')[0];
+    if (obj.title && key !== this.lastObjective) { if (this.lastObjective) a.objective(); this.lastObjective = key; }
+    this.beacon.visible = this.settings.guide && !!obj.target && !w.ended;
+    if (obj.target) {
+      this.beacon.position.set(obj.target.x, 0, obj.target.z);
+      const d = Math.hypot(obj.target.x - this.pos.x, obj.target.z - this.pos.z);
+      this.beaconMat.opacity = (0.18 + Math.sin(t * 3) * 0.07) * Math.min(1, d / 3);
+    }
+
+    // oda süresi
+    const room = roomAt(this.pos.x, this.pos.z);
+    if (room?.timed && !this.hiddenIn) {
+      const tm = w.roomTimers[room.id] ?? 40;
+      const sec = Math.ceil(tm);
+      if (sec !== this.lastTick) { this.lastTick = sec; if (tm < 15) a.tick(tm < 6); }
+    }
+
+    if (this.settings.tutorial && this.tutStep < TUTORIAL.length && !this.downed) {
+      const st = TUTORIAL[this.tutStep];
+      this.tutTime += dt;
+      if ((st.done(this) && this.tutTime > 0.8) || (st.maxTime && this.tutTime > st.maxTime)) { this.tutStep++; this.tutTime = 0; a.uiHover(); }
+    }
+
+    const ld = this.lookDir();
+    a.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, ld.x, ld.y, ld.z);
+    a.setListenerPos(this.pos.x, this.pos.z);
+
+    this.fx.set('uTime', t);
+    this.fx.set('uFear', Math.min(1, this.fear + Math.max(0, 50 - this.sanity) / 80));
+    this.fx.set('uDown', this.downed && !this.js ? 1 : 0);
+
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) { this.hudTimer = 0.05; this.emitHud(tgt?.text ?? null, danger, obj); }
+  }
+
+  // ---------------------------------------------------------------- akıl & halüsinasyonlar
+  private updateSanity(dt: number, t: number, mdist: number, los: boolean, agitated: boolean) {
+    const w = this.world;
+    for (const wr of this.writings) {
+      const mat = wr.mesh.material as THREE.MeshBasicMaterial;
+      const left = (wr.until - performance.now()) / 1000;
+      mat.opacity = Math.min(0.9, Math.max(0, left / 3));
+      if (left <= 0) { this.scene.remove(wr.mesh); mat.map?.dispose(); mat.dispose(); }
+    }
+    this.writings = this.writings.filter((wr) => wr.until > performance.now());
+    if (this.phantom.group.visible) {
+      this.phantom.update(t, dt, 0, true);
+      const pd = Math.hypot(this.phantom.group.position.x - this.pos.x, this.phantom.group.position.z - this.pos.z);
+      const toP = new THREE.Vector3(this.phantom.group.position.x - this.pos.x, 0, this.phantom.group.position.z - this.pos.z).normalize();
+      const ld = this.lookDir();
+      const lookedAt = toP.x * ld.x + toP.z * ld.z > 0.95;
+      if (performance.now() > this.phantomUntil || pd < 3 || (lookedAt && this.flOn && pd < 10)) { this.phantom.group.visible = false; this.audio.static(0.2, 0.1); }
+    }
+    if (w.ended || this.downed) return;
+    let lit = this.flOn ? 0.6 : 0;
+    for (const f of this.level.fixtures) if (f.level > 0.5 && Math.hypot(f.x - this.pos.x, f.z - this.pos.z) < 4.5) { lit = 1; break; }
+    let drain = 0;
+    if (lit < 0.5) drain += 0.55;
+    if (los && mdist < 14 && this.monsterNet.mode !== 'stunned') drain += 2.5 + (agitated ? 1.5 : 0);
+    if (this.hiddenIn) drain += 0.25;
+    if (w.stage === 1 && !w.flashlights[this.myId]) drain *= 0.4;
+    const regen = lit >= 1 && mdist > 12 ? 0.5 : 0;
+    this.sanity = Math.max(0, Math.min(100, this.sanity - drain * this.ch.sanityMul * dt + regen * dt));
+
+    if (this.sanity > 70 || w.stage === 1) return;
+    this.halluTimer -= dt * (this.sanity < 30 ? 2.2 : this.sanity < 50 ? 1.4 : 1);
+    if (this.halluTimer > 0) return;
+    this.halluTimer = 14 + Math.random() * 18;
+    const roll = Math.random();
+    const lvl = this.sanity < 30 ? 3 : this.sanity < 50 ? 2 : 1;
+    if (roll < 0.3) this.audio.whisperName(this.nameStr(WHISPERS[Math.floor(Math.random() * WHISPERS.length)]));
+    else if (roll < 0.45) this.audio.fakeSteps(true);
+    else if (roll < 0.65 && lvl >= 2) this.spawnWriting();
+    else if (roll < 0.8 && lvl >= 2) this.spawnPhantom();
+    else if (roll < 0.9 && lvl >= 2) { this.fakeObj = FAKE_OBJECTIVES[Math.floor(Math.random() * FAKE_OBJECTIVES.length)]; this.fakeObjUntil = performance.now() + 2500; }
+    else if (lvl >= 3) {
+      if (Math.random() < 0.5) this.startJumpscare(true);
+      else { const others = this.lobby.filter((p) => p.id !== this.myId); const who = others.length ? others[Math.floor(Math.random() * others.length)].name : 'Sen'; this.pushMsg(`📻 ${who}: ...arkandayım ${this.nameStr('{name}')}`, 'radio', 5); this.audio.static(0.4, 0.1); }
+    } else this.audio.whisperName(this.nameStr('{name}...'));
+  }
+
+  private spawnWriting() {
+    const ld = this.lookDir();
+    for (let d = 1.5; d < 7; d += 0.25) {
+      const x = this.pos.x + ld.x * d, z = this.pos.z + ld.z * d;
+      const { cx, cz } = toCell(x, z);
+      if (cellAt(cx, cz) !== '#') continue;
+      const px = this.pos.x + ld.x * (d - 0.25), pz = this.pos.z + ld.z * (d - 0.25);
+      const pc = toCell(px, pz);
+      const nx = cx - pc.cx, nz = cz - pc.cz;
+      if (Math.abs(nx) + Math.abs(nz) !== 1) return;
+      const text = this.nameStr(WALL_WRITINGS[Math.floor(Math.random() * WALL_WRITINGS.length)]);
+      const mat = new THREE.MeshBasicMaterial({ map: bloodTextTexture(text), transparent: true, opacity: 0, depthWrite: false });
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.5), mat);
+      const c = cellCenter(pc.cx, pc.cz);
+      m.position.set(nx !== 0 ? c.x + nx * (CELL / 2 - 0.02) : px, 1.55 + (Math.random() - 0.5) * 0.3, nz !== 0 ? c.z + nz * (CELL / 2 - 0.02) : pz);
+      m.rotation.y = nx === 1 ? -Math.PI / 2 : nx === -1 ? Math.PI / 2 : nz === 1 ? Math.PI : 0;
+      this.scene.add(m);
+      this.writings.push({ mesh: m, until: performance.now() + 9000 });
+      this.audio.static(0.3, 0.06);
+      return;
+    }
+  }
+
+  private spawnPhantom() {
+    const ld = this.lookDir();
+    let best = 0;
+    for (let d = 2; d < 16; d += 0.5) { const { cx, cz } = toCell(this.pos.x + ld.x * d, this.pos.z + ld.z * d); if (isSolid(cx, cz, this.world.doors)) break; best = d; }
+    if (best < 7) { this.audio.fakeSteps(false); return; }
+    const x = this.pos.x + ld.x * (best - 0.5), z = this.pos.z + ld.z * (best - 0.5);
+    this.phantom.group.position.set(x, 0, z);
+    this.phantom.group.rotation.y = Math.atan2(this.pos.x - x, this.pos.z - z);
+    this.phantom.group.visible = true; this.phantomUntil = performance.now() + 1800;
+    this.audio.jointCrack(x, z);
+  }
+
+  private updateDust(dt: number) {
+    const p = this.dust.geometry.attributes.position as THREE.BufferAttribute;
+    const cp = this.camera.position;
+    const arr = p.array as Float32Array;
+    const tt = performance.now() * 0.0003;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i] += Math.sin(i + tt) * dt * 0.05; arr[i + 1] -= dt * 0.03;
+      for (let k = 0; k < 3; k++) { const c = k === 0 ? cp.x : k === 1 ? cp.y : cp.z; if (arr[i + k] - c > 6) arr[i + k] -= 12; else if (arr[i + k] - c < -6) arr[i + k] += 12; }
+      if (arr[i + 1] < 0.05) arr[i + 1] += WALL_H - 0.1;
+      if (arr[i + 1] > WALL_H) arr[i + 1] -= WALL_H - 0.1;
+    }
+    p.needsUpdate = true;
+  }
+
+  private updateJumpscare(dt: number, t: number) {
+    const js = this.js!;
+    js.t += dt;
+    const jm = this.jsMonster;
+    const jsLight = this.camera.getObjectByName('jsLight') as THREE.PointLight;
+    const dur = js.fake ? 0.35 : 2.8;
+    jm.group.visible = js.t < Math.min(2.2, dur);
+    const lunge = js.t < 1.6 ? 0.2 * Math.min(1, js.t / 0.12) : 0.2 + (js.t - 1.6) * 0.5;
+    jm.group.position.set((Math.random() - 0.5) * 0.05, -2.26 + Math.sin(js.t * 40) * 0.03, -2.0 + lunge);
+    jm.group.rotation.set(0, 0, (Math.random() - 0.5) * 0.15);
+    jm.update(t, dt, 0, true, true);
+    const sh = js.t < 1.6 ? 0.2 : 0.1;
+    this.camera.position.set(this.pos.x + (Math.random() - 0.5) * sh, this.eye + (Math.random() - 0.5) * sh, this.pos.z);
+    this.camera.rotation.set(this.pitch * 0.2 + (Math.random() - 0.5) * 0.05, this.yaw + (Math.random() - 0.5) * 0.05, (Math.random() - 0.5) * 0.2, 'YXZ');
+    this.camera.fov = 72 - Math.min(1, js.t / 0.4) * 26; this.camera.updateProjectionMatrix();
+    const strobeOn = js.t < 1.4 && Math.floor(js.t * 18) % 2 === 0;
+    const red = Math.floor(js.t * 9) % 2 === 0;
+    this.fx.flashColor(0.9, 0.04, 0.02);
+    this.fx.set('uFlash', strobeOn && red ? 0.3 : 0);
+    this.fx.set('uGlitch', js.t < 0.15 ? 0.9 : Math.max(0, 0.45 - js.t / 3) + (Math.random() < 0.1 ? 0.6 : 0));
+    this.fx.set('uBlack', !js.fake && js.t > 1.9 ? Math.min(1, (js.t - 1.9) / 0.4) : strobeOn && !red ? 0.7 : 0);
+    jsLight.intensity = Math.random() < 0.6 ? 3 : 0.3;
+    this.flash.intensity = Math.random() < 0.5 ? 40 : 0;
+    if (js.t > dur) {
+      this.js = null; jm.group.visible = false; this.shake = 0.6; if (!js.fake) this.pitch = 0;
+      this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 0); jsLight.intensity = 0;
+    }
+  }
+
+  private updateLights(dt: number, t: number, mpos: THREE.Vector3, monsterActive: number) {
+    const fixtures = this.level.fixtures;
+    const cp = this.camera.position;
+    const alarmOn = performance.now() < this.alarmUntilLocal;
+    const alarmRoom = alarmOn ? this.alarmRoomLocal : '';
+    for (const f of fixtures) {
+      if (f.kind === 2) { f.level = 0; continue; }
+      const nearMonster = monsterActive > 0 && Math.hypot(f.x - mpos.x, f.z - mpos.z) < 7;
+      let lv = 1;
+      if (f.kind === 1 || nearMonster) {
+        const n = Math.sin(t * 13 + f.phase) * Math.sin(t * 7.3 + f.phase * 2) + Math.sin(t * 31 + f.phase * 3) * 0.3;
+        lv = n > (nearMonster ? 0.1 : 0.55) ? 0.06 : 1;
+        if (!nearMonster && Math.sin(t * 0.3 + f.phase) > 0.85) lv = 0.12;
+      } else if (Math.random() < 0.003) lv = 0.4;
+      if (alarmRoom && roomAt(f.x, f.z)?.id === alarmRoom) lv = 0.15;
+      f.level = lv;
+      f.panel.emissiveIntensity = lv * 2.2;
+      if (f.cone) f.cone.opacity = 0.055 * lv;
+    }
+    const emerOn = this.world.breaker;
+    const ePulse = 0.6 + Math.sin(t * 2.5) * 0.4;
+    for (const e of this.level.emergency) e.mat.emissiveIntensity = emerOn ? 2.5 * ePulse : 0;
+    this.poolTimer -= dt;
+    if (this.poolTimer <= 0) {
+      this.poolTimer = 0.25;
+      type Cand = { x: number; z: number; d: number; f?: (typeof fixtures)[number]; red?: boolean; alarm?: boolean };
+      const cands: Cand[] = fixtures.filter((f) => f.kind !== 2).map((f) => ({ x: f.x, z: f.z, d: Math.hypot(f.x - cp.x, f.z - cp.z), f, alarm: !!alarmRoom && roomAt(f.x, f.z)?.id === alarmRoom }));
+      if (emerOn) for (const e of this.level.emergency) cands.push({ x: e.x, z: e.z, d: Math.hypot(e.x - cp.x, e.z - cp.z) + 2, red: true });
+      cands.sort((a, b) => a.d - b.d);
+      this.lightPool.forEach((l, i) => {
+        const s = cands[i];
+        if (s) { l.position.set(s.x, WALL_H - 0.35, s.z); l.userData.c = s; l.color.set(s.red || s.alarm ? '#ff2a18' : '#d8efe2'); } else l.userData.c = null;
+      });
+      const nearest = cands.find((c) => c.f);
+      this.audio.setBuzz(nearest?.f ? Math.max(0, 1 - nearest.d / 6) * nearest.f.level : 0);
+    }
+    for (const l of this.lightPool) {
+      const c = l.userData.c as { f?: { level: number }; red?: boolean; alarm?: boolean } | null;
+      l.intensity = !c ? 0 : c.alarm ? (Math.sin(t * 12) > 0 ? 14 : 2) : c.red ? 6 * ePulse : c.f!.level * 11 * this.settings.brightness;
+    }
+  }
+
+  private emitHud(prompt: string | null, danger: number, obj?: ReturnType<Game['objectiveInfo']>) {
+    const now = performance.now();
+    this.messages = this.messages.filter((m) => m.until > now);
+    if (this.subtitle && now > this.subtitleUntil) this.subtitle = null;
+    if (this.found && now > this.foundUntil) this.found = null;
+    const w = this.world;
+    let marker: HudState['marker'] = null;
+    if (this.settings.guide && obj?.target && !this.cine && !w.ended && !this.downed && !this.hiddenIn) {
+      const v = new THREE.Vector3(obj.target.x, obj.target.y, obj.target.z).project(this.camera);
+      const behind = v.z > 1;
+      let x = v.x, y = v.y;
+      if (behind) { x = -x; y = -y; }
+      const on = !behind && Math.abs(x) < 0.92 && Math.abs(y) < 0.88;
+      let angle = 0;
+      if (!on) { const m = Math.max(Math.abs(x), Math.abs(y)) || 1; angle = Math.atan2(y, x); x = (x / m) * 0.92; y = (y / m) * 0.86; }
+      marker = { x: (x + 1) / 2, y: (1 - y) / 2, on, angle, dist: Math.hypot(obj.target.x - this.pos.x, obj.target.z - this.pos.z), label: obj.target.label };
+    }
+    let tutorial: HudState['tutorial'] = null;
+    if (this.settings.tutorial && this.tutStep < TUTORIAL.length && !this.cine && !w.ended && w.stage <= 2) {
+      const st = TUTORIAL[this.tutStep];
+      tutorial = { text: st.text, keys: st.keys, step: this.tutStep + 1, total: TUTORIAL.length };
+    }
+    const nameOf = (id: string) => this.snapPlayers.get(id)?.name ?? this.lobby.find((p) => p.id === id)?.name ?? '?';
+    const inCine = !!this.cine;
+    const room = roomAt(this.pos.x, this.pos.z);
+    const glitchObj = now < this.fakeObjUntil;
+    this.onHud({
+      prompt: this.fileText || this.noteOpen || inCine ? null : prompt,
+      progress: this.progress,
+      battery: this.battery, stamina: this.stamina, hasFl: !!w.flashlights[this.myId], flOn: this.flOn, charging: this.charging,
+      zone: inCine ? '' : zoneAt(this.pos.x, this.pos.z),
+      journal: this.journal && !inCine,
+      objectives: this.objectives(),
+      objective: !inCine && obj?.title ? { title: glitchObj ? this.fakeObj : obj.title, hint: glitchObj ? '...' : obj.hint, stage: w.stage, glitch: glitchObj } : null,
+      marker, tutorial,
+      cine: this.cineHud,
+      messages: inCine ? [] : [...this.messages],
+      subtitle: inCine ? null : this.subtitle,
+      downed: this.downed && !this.js && !w.ended ? { bleed: Math.max(0, 20 - (now - this.downedAt) / 1000), wipe: !!w.wipeAt } : null,
+      jumpscare: !!this.js && !this.js.fake,
+      file: this.fileText,
+      note: this.noteOpen,
+      found: this.found,
+      ended: w.ended && this.mode === 'play' ? {
+        escaped: w.ended.escaped.includes(this.myId), reason: w.ended.reason,
+        escapedNames: w.ended.escaped.map(nameOf), leftNames: w.ended.left.map(nameOf), all: w.ended.left.length === 0 && w.ended.escaped.length > 0,
+      } : null,
+      breaths: w.breaths,
+      elevator: w.elevatorCalled ? (w.doors['3'] ? -(Math.max(0, w.elevatorClose - w.time)) : Math.max(0, w.elevatorArrive - w.time)) : null,
+      locked: this.locked || inCine,
+      talking: this.talking,
+      voice: !!this.voice?.stream,
+      players: [...this.snapPlayers.values()].map((p) => ({ name: p.name, color: p.color, char: p.char ?? 0, downed: p.downed, escaped: p.escaped, me: p.id === this.myId, hidden: !!w.hidden[p.id] })),
+      fear: this.fear,
+      sanity: this.sanity,
+      charName: this.ch.name,
+      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes] },
+      room: room?.timed && !inCine ? { name: room.name, time: w.roomTimers[room.id] ?? 40, max: 40 } : null,
+      alarm: now < this.alarmUntilLocal && room?.id === this.alarmRoomLocal,
+      hidden: this.hiddenIn ? { breath: this.breath, holding: this.holding, danger } : null,
+      touch: this.touch,
+      stage: w.stage,
+    });
+  }
+
+  /** Sonuca göre bitiş sinematiği */
+  private endingShots(): Shot[] {
+    const e = this.world.ended!;
+    const nameOf = (id: string) => this.snapPlayers.get(id)?.name ?? this.lobby.find((p) => p.id === id)?.name ?? '?';
+    const meEsc = e.escaped.includes(this.myId);
+    const allOut = e.left.length === 0 && e.escaped.length > 0;
+    const leftNames = e.left.filter((id) => id !== this.myId).map(nameOf);
+    const escNames = e.escaped.filter((id) => id !== this.myId).map(nameOf);
+    const c = (cx: number, cz: number, y = 1.6) => wp(cx, cz, y);
+    const sx = this.spawnPos.x, sz = this.spawnPos.z;
+    const wake: Shot = { dur: 4.5, cam: { from: [sx, 0.45, sz - 0.3], to: [sx, 1.62, sz], lookFrom: [sx, 3.0, sz - 0.9], lookTo: [sx, 1.55, sz + 2], fov: 72, roll: 0.25 }, lids: [1, 0], caption: '...yine mi bu yatak?', sfx: ['heartbeat'] };
+    if (meEsc) {
+      const shots: Shot[] = [
+        { dur: 3.4, hidePlayers: true, cam: { from: c(14, 23.3, 1.6), to: c(14, 23.15, 1.6), lookFrom: c(14, 20, 1.5), lookTo: c(14, 20, 1.6), fov: 62, shake: 0.25 }, door3: [1, 0],
+          monster: { from: [14, 17.6], to: [14, 21.3], speed: 4.2, agitated: true }, caption: allOut ? 'Herkes içeride. Kapılar kapanıyor...' : `${leftNames.join(', ')} hâlâ dışarıda...`, sfx: ['stinger', 'slam'] },
+        { dur: 3.2, cam: { from: c(14, 23.3, 1.6), to: c(14, 23.3, 1.5), lookFrom: c(14, 22.2, 1.5), lookTo: c(14, 22.2, 1.3), fov: 58, shake: 0.7 }, door3: [0, 0], caption: 'Asansör sarsılarak yükseliyor. Kapının ardından tırmalama sesleri...', sfx: ['rumble', 'drone'] },
+        { dur: 2.6, black: true, title: 'B-1 · 0 · 1 · 2 · 3 ...', type: true, sfx: ['ding'] },
+      ];
+      if (allOut) shots.push(
+        { dur: 5, cam: { from: c(3, 4.5, 1.7), to: c(3, 3.5, 1.6), lookFrom: c(2, 1.5, 0.8), lookTo: c(1.5, 1.3, 0.7), fov: 55 }, caption: 'B-101. Yataklar boş. Bu sefer... gerçekten boş.' },
+        { dur: 3.5, cam: { from: c(28, 8), to: c(24, 8), lookFrom: c(14, 8, 1.5), lookTo: c(8, 8, 1.4), fov: 58 }, caption: 'Koridorlarda artık kimsenin sesi yok.' },
+        { dur: 5, black: true, title: 'DÖNGÜ KIRILDI?', sub: 'Asansörün göstergesinde hâlâ B-101 yazıyor.', sfx: ['boom', 'droneOff'] },
+      );
+      else shots.push(
+        { dur: 4.5, cam: { from: c(8, 8), to: c(9, 8), lookFrom: c(13, 8, 1.7), lookTo: c(13, 8, 1.8), fov: 42 }, monster: { from: [12.6, 8], to: [12.6, 8], speed: 0, faceCam: true }, caption: 'Göğsünde yeni bir yüz var. Ağzı hâlâ senin adını söylüyor.', sfx: ['moan'] },
+        { ...wake },
+        { dur: 4.5, black: true, title: 'GECE TEKRAR BAŞLIYOR', sub: 'Bu sefer kimseyi bırakma.', sfx: ['boom', 'droneOff'] },
+      );
+      return shots;
+    }
+    if (this.world.doors['3']) {
+      return [
+        { dur: 3.6, cam: { from: c(14, 20.2, 0.45), to: c(14, 20.6, 0.5), lookFrom: c(14, 22.5, 1.2), lookTo: c(14, 22.5, 1.3), fov: 62, roll: 0.3 }, door3: [1, 0],
+          caption: escNames.length ? `${escNames.join(', ')} kapıyı senin yüzüne kapattı.` : 'Kapılar kimseyi beklemedi.', sfx: ['slam', 'heartbeat', 'drone'] },
+        { dur: 2.8, cam: { from: c(14.2, 20.6, 0.5), to: c(14.2, 20.6, 0.5), lookFrom: c(11, 19.8, 1.4), lookTo: c(12.8, 20.3, 1.8), fov: 50, roll: 0.2 }, door3: [0, 0],
+          monster: { from: [9.5, 19.8], to: [12.6, 20.4], speed: 2, agitated: true }, caption: 'Arkanda bir nefes.', sfx: ['moan'] },
+        { dur: 1.7, cam: { from: c(14.2, 20.6, 0.6), to: c(14.2, 20.6, 0.75), lookFrom: c(13.55, 20.55, 1.9), lookTo: c(13.6, 20.55, 2.0), fov: 42, shake: 1 }, door3: [0, 0],
+          monster: { from: [13.2, 20.55], to: [13.35, 20.55], speed: 0, agitated: true, scare: true, faceCam: true }, glitch: 0.8, flash: true, sfx: ['scream'] },
+        { dur: 5, black: true, title: 'NÖBET BİTMEDİ', sub: 'Nöbetçi artık senin sesinle konuşuyor.', sfx: ['boom', 'droneOff'] },
+      ];
+    }
+    return [
+      { dur: 4, cam: { from: c(3, 8, 0.4), to: c(3.3, 8, 0.45), lookFrom: c(12, 8, 1.3), lookTo: c(12, 8, 1.4), fov: 55, roll: 0.3 }, monster: { from: [14, 8], to: [6.5, 8], speed: 1.4, agitated: true }, caption: 'Floresanlar birer birer söndü.', sfx: ['drone', 'moan'] },
+      { dur: 1.6, cam: { from: c(3.3, 8, 0.5), to: c(3.3, 8, 0.6), lookFrom: c(4.1, 8, 1.75), lookTo: c(4.1, 8, 1.85), fov: 40, shake: 1 }, monster: { from: [4.4, 8], to: [4.15, 8], speed: 0, agitated: true, scare: true, faceCam: true }, glitch: 0.8, flash: true, sfx: ['scream'] },
+      { dur: 4.5, cam: { from: [sx, 0.5, sz], to: [sx, 0.45, sz], lookFrom: [sx, 3, sz - 0.5], lookTo: [sx, 3, sz - 0.4], fov: 70, roll: 0.25 }, lids: [0, 1], caption: 'Bir yerlerde bir kalem kâğıda dokunuyor: "Gece ..."', sfx: ['heartbeat'] },
+      { dur: 5, black: true, title: 'NÖBET BİTMEDİ', sub: 'Gece yeniden başlayacak.', sfx: ['boom', 'droneOff'] },
+    ];
+  }
+
+  readNote(n: number) { const nt = NOTES[n]; if (nt) { this.noteOpen = { title: this.nameStr(nt.title), body: this.nameStr(nt.body) }; this.journal = false; } }
+
+  dispose() {
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    window.removeEventListener('keydown', this.onKeyDown);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('mousemove', this.onMouseMove);
+    window.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('resize', this.onResize);
+    window.removeEventListener('contextmenu', this.preventCtx);
+    document.removeEventListener('pointerlockchange', this.onLockChange);
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.audio.stopAll();
+    this.voice?.stop();
+    this.net?.close();
+    this.renderer.dispose();
+    this.renderer.domElement.remove();
+  }
+}

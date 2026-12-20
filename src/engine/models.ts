@@ -197,10 +197,11 @@ export function buildMonster(): MonsterModel {
       body.rotation.set(0, 0, 0); body.position.set(0, 0, 0);
       if (stunned) {
         // yere yığılmış, seğiriyor
-        body.rotation.x = 1.35; body.position.set(0, -0.95, -0.4);
+        body.rotation.set(-1.42, 0, 0.18); body.position.set(0, 0.3, 1.3);
         head.rotation.z = Math.sin(t * 23) * 0.3 * (Math.random() < 0.3 ? 1 : 0.1);
         halves[0].rotation.y = -0.5; halves[1].rotation.y = 0.5;
-        arms.forEach((a) => { a.up.rotation.x = -2.6; a.fore.rotation.x = Math.sin(t * 17) * 0.15; });
+        arms.forEach((a, i) => { a.up.rotation.x = 0.2 - i * 0.5; a.up.rotation.z = (i ? 1 : -1) * 0.5; a.fore.rotation.x = -0.3 + Math.sin(t * 17) * 0.12 * (Math.random() < 0.3 ? 1 : 0.2); });
+        legs.forEach((l, i) => { l.thigh.rotation.x = -0.15 - i * 0.2; l.shin.rotation.x = 0.25 + i * 0.3; l.foot.rotation.x = -0.3; });
       }
       if (scare) {
         halves[0].rotation.y = -0.72 - Math.random() * 0.08; halves[1].rotation.y = 0.72 + Math.random() * 0.08;
@@ -216,8 +217,10 @@ export function buildMonster(): MonsterModel {
 // ======================================================================
 //  OYUNCU KARAKTERLERİ
 // ======================================================================
-import { buildCharacter, type PlayerModel } from './human';
-export { buildCharacter };
+import { buildCharacter as buildProcedural, type PlayerModel } from './human';
+import { buildSkinned } from './skinned';
+/** Önce gerçek iskeletli modeli dene; yüklenmediyse prosedürel modele dön */
+export const buildCharacter = (charId: number, opts: { label?: string; labelColor?: string } = {}): PlayerModel => buildSkinned(charId, opts) ?? buildProcedural(charId, opts);
 function lathe(points: [number, number][], seg = 20) { return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
 export type { PlayerModel };
 

@@ -596,6 +596,61 @@ export class AudioEngine {
     setTimeout(() => p.disconnect(), 2500);
   }
 
+  /** Havalandırmada sürünme: dar metal kanal, yankılı tıngırtılar ve sürtünme */
+  ventCrawl(dur = 1.9) {
+    const t = this.now;
+    for (let i = 0; i < 7; i++) {
+      const st = t + 0.1 + i * (dur / 7) + Math.random() * 0.08;
+      this.burst(this.sfx, st, 0.18, 'bandpass', 300 + Math.random() * 250, 0.22, 3);
+      for (const f of [181, 397, 613]) this.tone(this.sfx, st, 'sine', f * (0.95 + Math.random() * 0.1), f * 0.97, 0.5, 0.035);
+    }
+    this.burst(this.sfx, t, dur, 'lowpass', 450, 0.08);
+    this.ownBreath(0.7);
+  }
+  /** Uzaktan duyulan havalandırma tıngırtısı */
+  vent(x: number, z: number) {
+    const p = this.panner(x, 0.5, z, 4); const t = this.now;
+    for (let i = 0; i < 4; i++) { const st = t + i * 0.22; this.burst(p, st, 0.15, 'bandpass', 380, 0.35, 3); this.tone(p, st, 'sine', 240, 230, 0.6, 0.06); }
+    setTimeout(() => p.disconnect(), 2500);
+  }
+  /** Zincir kesme: sert metal çatlaması + düşen zincir şıngırtısı */
+  chainCut(x: number, z: number) {
+    const p = this.panner(x, 1.2, z, 6); const t = this.now;
+    this.burst(p, t, 0.12, 'highpass', 2500, 0.5);
+    this.tone(p, t, 'square', 320, 80, 0.15, 0.25);
+    for (let i = 0; i < 18; i++) { const st = t + 0.15 + i * (0.04 + Math.random() * 0.06); this.tone(p, st, 'triangle', 500 + Math.random() * 500, 400, 0.05, 0.08); }
+    setTimeout(() => p.disconnect(), 3000);
+  }
+  /** Ana kapı motoru: derin, zorlanan, gıcırtılı */
+  gateMotor(x: number, z: number, dur: number) {
+    const p = this.panner(x, 1.5, z, 10); const t = this.now; const c = this.ctx;
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(32, t); o.frequency.linearRampToValueAtTime(45, t + dur);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 220;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 1.5); g.gain.setValueAtTime(0.35, t + dur - 1); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(p); o.start(t); o.stop(t + dur + 0.1);
+    for (let i = 0; i < dur / 2.2; i++) this.burst(p, t + 1 + i * 2.2 + Math.random(), 0.6, 'bandpass', 600 + Math.random() * 300, 0.12, 4);
+    setTimeout(() => p.disconnect(), (dur + 1) * 1000);
+  }
+  /** Dışarı çıkış: rüzgâr, açık hava, uzak köpek */
+  outdoor() {
+    const t = this.now; const s = this.noiseSrc(true); const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 500;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.25, t + 2); g.gain.exponentialRampToValueAtTime(0.0001, t + 12);
+    s.connect(lp).connect(g).connect(this.sfx); s.start(t); s.stop(t + 12.5);
+    for (let i = 0; i < 3; i++) this.burst(this.sfx, t + 3 + i * 0.4, 0.15, 'bandpass', 700, 0.05, 2);
+  }
+  /** Atılmadan önceki pes gırtlak hırıltısı (ani, yakın) */
+  snarl() {
+    const t = this.now;
+    this.roar(this.sfx, t, { base: 46, peak: 70, end: 40, dur: 0.35, vol: 0.7 });
+    this.burst(this.sfx, t, 0.3, 'lowpass', 300, 0.6);
+  }
+  /** Ölüm: boğuk, uzaklaşan kalp + derin akor */
+  death() {
+    const t = this.now;
+    for (let i = 0; i < 4; i++) { this.tone(this.sfx, t + i * (0.9 + i * 0.35), 'sine', 55, 40, 0.25, 0.5 - i * 0.1); }
+    for (const f of [55, 58.3, 82.4]) this.tone(this.sfx, t, 'sine', f, f * 0.96, 5, 0.08);
+  }
+
   pour(x: number, z: number) {
     const p = this.panner(x, 0.9, z, 3); const t = this.now; const s = this.noiseSrc(); const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
     bp.frequency.setValueAtTime(600, t); bp.frequency.linearRampToValueAtTime(1400, t + 2);

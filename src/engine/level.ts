@@ -68,8 +68,9 @@ export function buildLevel(items: Interactable[]): Level {
   });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), floorMat);
   floor.rotation.x = -Math.PI / 2; floor.position.set(W * CELL / 2, 0, H * CELL / 2); root.add(floor);
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), ceilMat);
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(W * CELL / 2, WALL_H, H * CELL / 2); root.add(ceil);
+  const BW = 42; // bina genişliği (hücre) — sağındaki avlunun tavanı yok
+  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(BW * CELL, H * CELL), ceilMat);
+  ceil.rotation.x = Math.PI / 2; ceil.position.set(BW * CELL / 2, WALL_H, H * CELL / 2); root.add(ceil);
 
   // ---- kilitli kapılar ----
   const doors = {} as Level['doors'];
@@ -80,12 +81,18 @@ export function buildLevel(items: Interactable[]): Level {
     const passNS = cellAt(x, z - 1) !== '#' || cellAt(x, z + 1) !== '#';
     const g = new THREE.Group(); g.position.set(c.x, 0, c.z);
     if (!passNS) g.rotation.y = Math.PI / 2;
-    if (ch === '3') {
-      const em = new THREE.MeshStandardMaterial({ color: '#8d9396', roughness: 0.25, metalness: 0.9, map: metalTexture(90, '#9aa').map });
-      for (const s of [-1, 1]) { const p = new THREE.Mesh(box(CELL / 2, WALL_H, 0.1), em); p.position.set(s * CELL / 4, WALL_H / 2, 0); p.name = s < 0 ? 'L' : 'R'; g.add(p); }
-      const light = new THREE.Mesh(box(0.3, 0.12, 0.05), new THREE.MeshBasicMaterial({ color: '#ff3020' })); light.position.set(0, WALL_H - 0.25, -0.08); g.add(light);
+    if (ch === '5') {
+      // ana giriş: paslı demir parmaklıklı kapı + zincir
+      const P = new THREE.Group(); P.name = 'P'; P.position.y = WALL_H / 2; g.add(P);
+      const bar = new THREE.MeshStandardMaterial({ color: '#3a302a', roughness: 0.6, metalness: 0.7, map: rust.map });
+      for (let i = 0; i < 11; i++) { const b = new THREE.Mesh(cyl(0.022, 0.022, WALL_H, 8), bar); b.position.set(-CELL / 2 + 0.12 + i * (CELL - 0.24) / 10, 0, 0); P.add(b); }
+      for (const y of [-WALL_H / 2 + 0.1, 0, WALL_H / 2 - 0.12]) { const h = new THREE.Mesh(box(CELL, 0.08, 0.06), bar); h.position.y = y; P.add(h); }
+      const chain = new THREE.Group(); chain.name = 'chain'; P.add(chain);
+      const cm = new THREE.MeshStandardMaterial({ color: '#8a8f93', roughness: 0.35, metalness: 0.9 });
+      for (let i = 0; i < 14; i++) { const l = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 6, 10), cm); l.position.set(-0.32 + i * 0.05, -0.15 + Math.sin(i * 0.5) * 0.05, 0.07); l.rotation.y = i % 2 ? Math.PI / 2 : 0; chain.add(l); }
+      const lock = new THREE.Mesh(box(0.09, 0.11, 0.04), brass); lock.position.set(0.05, -0.25, 0.08); chain.add(lock);
     } else {
-      const dt = doorTexture(ch === '1' ? 50 : 51, ch === '1' ? 'B-101' : 'K-001');
+      const dt = doorTexture(ch === '1' ? 50 : ch === '2' ? 51 : 52, ch === '1' ? 'B-101' : ch === '2' ? 'K-001' : 'C-KANAT');
       const dm = new THREE.MeshStandardMaterial({ map: dt.map, bumpMap: dt.bump, roughness: 0.7, metalness: 0.3 });
       const p = new THREE.Mesh(box(CELL, WALL_H, 0.12), [metal, metal, metal, metal, dm, dm]);
       p.position.y = WALL_H / 2; p.name = 'P'; g.add(p);
@@ -285,10 +292,40 @@ export function buildLevel(items: Interactable[]): Level {
         addCol(it.x, it.z, 0.75, 0.48);
         break;
       }
-      case 'elevator': {
-        const plate = new THREE.Mesh(box(0.25, 0.4, 0.04), chrome); g.add(plate);
-        const btn = new THREE.Mesh(cyl(0.04, 0.04, 0.03, 16), glow('#ff3010', 0.2)); btn.rotation.x = Math.PI / 2; btn.position.set(0, 0.05, 0.03); btn.name = 'btn'; g.add(btn);
-        const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.03, 0.05, 3), glow('#ffd040', 0.3)); arrow.position.set(0, -0.08, 0.03); arrow.rotation.z = Math.PI; g.add(arrow);
+      case 'fltable': {
+        g.position.y = 0;
+        const top = new THREE.Mesh(box(1.3, 0.05, 0.75), woodMat); top.position.y = 0.8; g.add(top);
+        for (const sx of [-0.6, 0.6]) for (const sz of [-0.32, 0.32]) { const l = new THREE.Mesh(box(0.05, 0.8, 0.05), metal); l.position.set(sx, 0.4, sz); g.add(l); }
+        const tray = new THREE.Mesh(box(0.9, 0.02, 0.4), new THREE.MeshStandardMaterial({ color: '#2b2f31', roughness: 0.5, metalness: 0.4 })); tray.position.y = 0.835; g.add(tray);
+        const flMat = new THREE.MeshStandardMaterial({ color: '#202225', roughness: 0.35, metalness: 0.85 });
+        const lensM = new THREE.MeshStandardMaterial({ color: '#fff4d8', emissive: '#ffe7b0', emissiveIntensity: 0.25 });
+        for (let i = 0; i < 4; i++) {
+          const f = new THREE.Group(); f.name = `fl${i}`; f.position.set(-0.33 + i * 0.22, 0.865, (i % 2 ? 0.06 : -0.06)); f.rotation.y = 0.2 * (i - 1.5);
+          const b = new THREE.Mesh(cyl(0.02, 0.018, 0.2, 12), flMat); b.rotation.x = Math.PI / 2; f.add(b);
+          const h = new THREE.Mesh(cyl(0.028, 0.022, 0.05, 12), flMat); h.rotation.x = Math.PI / 2; h.position.z = -0.12; f.add(h);
+          const ln = new THREE.Mesh(new THREE.CircleGeometry(0.024, 12), lensM); ln.position.z = -0.146; ln.rotation.y = Math.PI; f.add(ln);
+          g.add(f);
+        }
+        const tag = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.12), new THREE.MeshStandardMaterial({ map: decalTexture('paper', 7), transparent: true }));
+        tag.rotation.x = -Math.PI / 2; tag.position.set(0.45, 0.83, 0.18); g.add(tag);
+        addCol(it.x, it.z, 0.68, 0.4);
+        break;
+      }
+      case 'vent': {
+        const frame = new THREE.Mesh(box(0.66, 0.44, 0.05), metal); g.add(frame);
+        const hole = new THREE.Mesh(box(0.58, 0.36, 0.02), black); hole.position.z = 0.02; g.add(hole);
+        for (let i = 0; i < 6; i++) { const sl = new THREE.Mesh(box(0.58, 0.025, 0.03), rustMat); sl.position.set(0, -0.15 + i * 0.06, 0.035); sl.rotation.x = 0.5; g.add(sl); }
+        for (const sx of [-0.3, 0.3]) for (const sy of [-0.19, 0.19]) { const sc = new THREE.Mesh(new THREE.SphereGeometry(0.012, 6, 4), chrome); sc.position.set(sx, sy, 0.03); g.add(sc); }
+        break;
+      }
+      case 'gate': {
+        const b = new THREE.Mesh(box(0.5, 0.65, 0.2), rustMat); g.add(b);
+        const stripe = new THREE.Mesh(box(0.5, 0.08, 0.202), glow('#d0a018', 0.4)); stripe.position.y = 0.26; g.add(stripe);
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.035, 12, 8), new THREE.MeshStandardMaterial({ color: '#400', emissive: '#ff2010', emissiveIntensity: 1.5 })); lamp.position.set(0.15, 0.1, 0.11); lamp.name = 'lamp'; g.add(lamp);
+        const lbl = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.1), new THREE.MeshStandardMaterial({ map: signTexture('KAPI MOTORU', 'warn'), roughness: 0.7 })); lbl.position.set(-0.04, -0.12, 0.102); g.add(lbl);
+        const cm = new THREE.MeshStandardMaterial({ color: '#8a8f93', roughness: 0.35, metalness: 0.9 });
+        const chain = new THREE.Group(); chain.name = 'chain'; g.add(chain);
+        for (let i = 0; i < 9; i++) { const l = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.008, 6, 10), cm); l.position.set(-0.2 + i * 0.05, -0.36 - Math.sin(i * 0.4) * 0.04, 0.12); l.rotation.y = i % 2 ? Math.PI / 2 : 0; chain.add(l); }
         break;
       }
       default: continue;
@@ -331,13 +368,13 @@ export function buildLevel(items: Interactable[]): Level {
     root.add(m);
   }
 
-  // ---- fosforlu yön okları (asansöre) ----
-  const df = distanceField(14, 23, (x, z) => cellAt(x, z) === '#');
+  // ---- fosforlu yön okları (ana kapıya) ----
+  const df = distanceField(40, 19, (x, z) => cellAt(x, z) === '#');
   const arrowMat = new THREE.MeshBasicMaterial({ map: arrowTexture(), transparent: true, opacity: 0.55, depthWrite: false, color: '#9fffb0' });
   const arrowGeo = new THREE.PlaneGeometry(0.4, 0.4);
   let k = 0;
   for (let z = 0; z < H; z++) for (let x = 0; x < W; x++) {
-    const corridor = z === 8 || z === 15 || ((x === 6 || x === 23) && z > 8 && z < 15);
+    const corridor = ((z === 8 || z === 15) && x <= 40) || ((x === 6 || x === 23) && z > 8 && z < 15) || (x === 35 && z > 8 && z < 17);
     if (!corridor || cellAt(x, z) === '#') continue;
     if ((k++ % 3) !== 0) continue;
     const d0 = df[z * W + x]; if (d0 <= 0) continue;
@@ -360,9 +397,9 @@ export function buildLevel(items: Interactable[]): Level {
     const len = (x1 - x0) * CELL; const p = new THREE.Mesh(cyl(rad, rad, len, 10), rustMat);
     p.rotation.z = Math.PI / 2; p.position.set((x0 + x1) / 2 * CELL, y, z); root.add(p);
   };
-  corridorPipe(1, 29, 8 * CELL + 0.35, WALL_H - 0.22, 0.08);
-  corridorPipe(1, 29, 8 * CELL + 2.15, WALL_H - 0.3, 0.05);
-  corridorPipe(1, 29, 15 * CELL + 0.4, WALL_H - 0.25, 0.1);
+  corridorPipe(1, 41, 8 * CELL + 0.35, WALL_H - 0.22, 0.08);
+  corridorPipe(1, 41, 8 * CELL + 2.15, WALL_H - 0.3, 0.05);
+  corridorPipe(1, 41, 15 * CELL + 0.4, WALL_H - 0.25, 0.1);
   corridorPipe(5, 25, 17 * CELL + 0.35, WALL_H - 0.35, 0.17);
   corridorPipe(5, 25, 21 * CELL + 2.1, WALL_H - 0.4, 0.2);
   for (const [cx, cz] of [[7, 19], [22, 19]]) {
@@ -436,9 +473,27 @@ export function buildLevel(items: Interactable[]): Level {
     m.rotation.x = -Math.PI / 2; m.rotation.z = r() * 6.28; m.position.set(c.x + (r() - 0.5) * 1.6, 0.01 + i * 0.0001, c.z + (r() - 0.5) * 1.6);
     root.add(m);
   }
-  const ec = cellCenter(14, 23);
-  const eFloor = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 3, CELL), new THREE.MeshStandardMaterial({ color: '#2a2a2a', metalness: 0.8, roughness: 0.4 }));
-  eFloor.rotation.x = -Math.PI / 2; eFloor.position.set(ec.x, 0.015, ec.z); root.add(eFloor);
+  // ---- avlu (dışarısı): ıslak asfalt, ay ışığı, sokak lambası ----
+  const yx0 = 42 * CELL, yz0 = 16 * CELL, yw = 6 * CELL, yd = 7 * CELL;
+  const asphalt = new THREE.Mesh(new THREE.PlaneGeometry(yw, yd), new THREE.MeshStandardMaterial({ map: metalTexture(404, '#2a2d2e').map, roughness: 0.35, metalness: 0.15, color: '#6a7075' }));
+  asphalt.rotation.x = -Math.PI / 2; asphalt.position.set(yx0 + yw / 2, 0.012, yz0 + yd / 2); root.add(asphalt);
+  const moon = new THREE.SpotLight('#9fb8d8', 420, 40, 0.9, 0.8, 1.0);
+  moon.position.set(yx0 + yw / 2 + 2, 14, yz0 + yd / 2 - 2); moon.target.position.set(yx0 + yw / 2, 0, yz0 + yd / 2);
+  root.add(moon, moon.target);
+  const moonDisc = new THREE.Mesh(new THREE.CircleGeometry(1.4, 32), new THREE.MeshBasicMaterial({ color: '#dfe8f0', fog: false }));
+  moonDisc.position.set(yx0 + yw + 30, 32, yz0 + yd / 2 - 10); moonDisc.lookAt(yx0, 0, yz0 + yd / 2); root.add(moonDisc);
+  // ana kapının üstünde projektör: eşik aydınlık, içerisi karanlık
+  const gx = 42 * CELL, gz = 19 * CELL + CELL / 2;
+  const flood = new THREE.SpotLight('#ffe2b0', 90, 16, 0.75, 0.55, 1.1);
+  flood.position.set(gx + 0.25, WALL_H - 0.15, gz); flood.target.position.set(gx - 1.2, 0, gz);
+  root.add(flood, flood.target);
+  const floodBox = new THREE.Mesh(box(0.35, 0.18, 0.5), new THREE.MeshStandardMaterial({ color: '#fff1d0', emissive: '#ffd9a0', emissiveIntensity: 2.2 }));
+  floodBox.position.set(gx + 0.12, WALL_H - 0.12, gz); root.add(floodBox);
+  const pole = new THREE.Mesh(cyl(0.06, 0.08, 4.2, 10), black); pole.position.set(yx0 + yw - 1.2, 2.1, yz0 + 1.2); root.add(pole);
+  const lampHead = new THREE.Mesh(box(0.5, 0.12, 0.25), new THREE.MeshStandardMaterial({ color: '#ffe0a0', emissive: '#ffcf80', emissiveIntensity: 2.5 })); lampHead.position.set(yx0 + yw - 1.5, 4.2, yz0 + 1.2); root.add(lampHead);
+  // avlu duvarlarının üstünde dikenli tel
+  const wire = new THREE.MeshStandardMaterial({ color: '#555', roughness: 0.5, metalness: 0.8 });
+  for (let i = 0; i < 3; i++) { const w2 = new THREE.Mesh(cyl(0.01, 0.01, yd, 4), wire); w2.rotation.x = Math.PI / 2; w2.position.set(yx0 + yw + 0.2, WALL_H + 0.15 + i * 0.12, yz0 + yd / 2); root.add(w2); }
 
   mergeStatic(root);
   return { root, colliders, doors, fixtures, emergency, containers, lockers, glowMats, wallMat: wallMats[0] };

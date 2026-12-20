@@ -17,19 +17,21 @@ export const CONTROLS: [string, string][] = [
 ];
 
 const HOWTO = [
-  { n: 'I', t: 'Uyanış', d: 'Karanlık koğuşta uyanırsın. Komodinlerin çekmecelerini arayıp fenerini bul. Kapının yanındaki acil şalteri indir.' },
-  { n: 'II', t: 'Sigortalar', d: 'Asansörün 3 sigortası odalara saklanmış — her oyunda farklı yerde. Çekmece, sandık ve dolapları ara. Odalarda süre işler: dolarsa O gelir.' },
-  { n: 'III', t: 'Benzin & Kaçış', d: 'Sigortaları kutuya tak, kazan dairesine gir. İki bidon benzin bul, jeneratöre dök ve çalıştır. Asansörü çağır, gelene kadar hayatta kal.' },
+  { n: 'I', t: 'Uyanış', d: 'Karanlık koğuşta uyanırsın. Ortadaki masadan el fenerini al (herkese bir tane). Kapının yanındaki acil şalteri indir.' },
+  { n: 'II', t: 'Sigortalar', d: 'Sigorta kutusunun 3 sigortası batı kanadındaki odalara saklanmış — her oyunda farklı yerde. Çekmece, sandık ve dolapları ara. Odalarda süre işler: dolarsa O gelir. Duvardaki havalandırmalardan sürünerek başka odaya geçebilirsin.' },
+  { n: 'III', t: 'Jeneratör', d: 'Sigortaları kutuya tak, kazan dairesine gir. İki bidon benzin bul, jeneratöre dök ve çalıştır. Doğu kanadının kapıları açılır.' },
+  { n: 'IV', t: 'Kaçış', d: 'Doğu kanadında zincir makasını bul, giriş holündeki ana kapının zincirini kes. Kapı motoru açılana kadar dayan ve avluya koş.' },
+  { n: '!', t: 'Ölüm', d: 'Yakalanınca yere düşer, sürünürsün. 30 saniye içinde bir arkadaşın seni kaldırmazsa ölürsün. Ayakta kimse kalmazsa Nöbetçi hepinizi bitirir ve gece baştan başlar. Kaçmak için herkesin hayatta olması gerekmez.' },
 ];
 
 type Panel = '' | 'play' | 'char' | 'how' | 'settings';
 
 interface Props {
   settings: Settings; setSettings: (s: Settings) => void; busy: boolean; error: string;
-  onCreate: () => void; onJoin: (code: string) => void; onSolo: (bot: boolean) => void; onTrailer: () => void;
+  onCreate: () => void; onJoin: (code: string) => void; onSolo: (bot: boolean) => void;
 }
 
-export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onSolo, onTrailer }: Props) {
+export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onSolo }: Props) {
   const [panel, setPanel] = useState<Panel>('');
   const [code, setCode] = useState('');
   const [iosTip, setIosTip] = useState(false);
@@ -69,7 +71,6 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
         <nav className="nav">
           <NavBtn id="play" label="OYNA" sub="Oda kur, katıl ya da yalnız gir" />
           <NavBtn id="char" label="KARAKTER" sub={`${ch.name} · ${ch.role}`} />
-          <button className="nav-item" onClick={onTrailer}><span className="nav-label">FRAGMAN</span><span className="nav-sub">Oyunun fragmanını izle</span></button>
           <NavBtn id="how" label="NASIL OYNANIR" sub="Görevler ve kontroller" />
           <NavBtn id="settings" label="AYARLAR" sub="Görüntü, ses, rehber" />
         </nav>

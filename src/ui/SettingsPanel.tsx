@@ -79,7 +79,7 @@ export function SettingsPanel({ settings, onChange, inGame }: Props) {
         )}
         {tab === 'game' && (
           <>
-            <Toggle label="Sabit hedef işaretçisi" hint="Sigorta kutusu, jeneratör, asansör" value={settings.guide} onChange={(v) => set('guide', v)} />
+            <Toggle label="Sabit hedef işaretçisi" hint="Fener masası, sigorta kutusu, jeneratör, ana kapı" value={settings.guide} onChange={(v) => set('guide', v)} />
             <Toggle label="Eğitim ipuçları" value={settings.tutorial} onChange={(v) => set('tutorial', v)} />
             <Toggle label="Başlangıç sinematiği" value={settings.intro} onChange={(v) => set('intro', v)} />
           </>

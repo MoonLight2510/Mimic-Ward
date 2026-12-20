@@ -1,4 +1,4 @@
-import { ROOMS, W, cellAt, cellCenter, isSolid, roomAt, toCell } from './map';
+import { ROOMS, ROOM_DOOR, W, cellAt, cellCenter, isSolid, roomAt, toCell } from './map';
 import { bfs, distanceField, lineOfSight } from './pathfinding';
 import type { GameEvent, MonsterMode, MonsterNet, PlayerNet, WorldState } from './types';
 
@@ -10,11 +10,12 @@ export interface MonsterHost {
   rand: () => number;
 }
 
-const SPEED: Record<MonsterMode, number> = { idle: 0, patrol: 1.45, search: 0.6, investigate: 2.3, chase: 3.85, hunt: 3.3, retreat: 2.6, stunned: 0 };
+const SPEED: Record<MonsterMode, number> = { idle: 0, patrol: 1.6, search: 0.6, investigate: 2.5, chase: 4.0, hunt: 3.5, retreat: 2.6, stunned: 0 };
+const open = (id: string, doors: Record<string, boolean>) => !ROOM_DOOR[id] || !!doors[ROOM_DOOR[id]];
 
 const MIMIC_LINES = [
   'buraya gel... bir şey buldum...', 'neredesin? ... beni bırakma...', 'dolabın içindeyim... gel...',
-  'yardım et... bacağım sıkıştı...', 'asansör çalışıyor... koş...', 'sesimi duyuyor musun?', 'neden kapıyı kilitledin?',
+  'yardım et... bacağım sıkıştı...', 'kapı açıldı... koş...', 'sesimi duyuyor musun?', 'neden kapıyı kilitledin?',
 ];
 const PA_LINES = (n: string) => [
   `Hasta ${n}... lütfen B-101'e dönün.`, `Dikkat. ${n}, nöbetiniz bitmedi.`,
@@ -45,7 +46,7 @@ export class MonsterAI implements MonsterNet {
 
   blocked = (doors: Record<string, boolean>) => (cx: number, cz: number) => {
     const ch = cellAt(cx, cz);
-    if (ch === 'E' || ch === '3') return true;
+    if (ch === 'X' || ch === '5') return true;
     return isSolid(cx, cz, doors);
   };
 
@@ -104,9 +105,9 @@ export class MonsterAI implements MonsterNet {
   private pickPatrol(h: MonsterHost) {
     const w = h.world;
     // çoğunlukla odaları dolaş, bazen oyunculara doğru sezgisel yönel
-    let rooms = ROOMS.filter((r) => !this.recent.includes(r.id) && (r.id !== 'boiler' || w.doors['2']) && (r.id !== 'ward' || w.doors['1']));
-    if (!rooms.length) rooms = ROOMS.filter((r) => r.id !== this.lastRoom && (r.id !== 'boiler' || w.doors['2']) && (r.id !== 'ward' || w.doors['1']));
-    const alive = h.players.filter((p) => !p.downed && !p.escaped);
+    let rooms = ROOMS.filter((r) => !this.recent.includes(r.id) && open(r.id, w.doors));
+    if (!rooms.length) rooms = ROOMS.filter((r) => r.id !== this.lastRoom && open(r.id, w.doors));
+    const alive = h.players.filter((p) => !p.downed && !p.dead && !p.escaped);
     if (alive.length && w.stage >= 2 && h.rand() < 0.15) {
       const p = alive[Math.floor(h.rand() * alive.length)];
       const c = toCell(p.x + (h.rand() - 0.5) * 14, p.z + (h.rand() - 0.5) * 14);
@@ -125,7 +126,7 @@ export class MonsterAI implements MonsterNet {
   update(dt: number, h: MonsterHost) {
     const w = h.world;
     if (w.ended) { this.mode = 'idle'; this.speed = 0; return; }
-    const alive = h.players.filter((p) => !p.downed && !p.escaped);
+    const alive = h.players.filter((p) => !p.downed && !p.dead && !p.escaped);
     const visible = alive.filter((p) => !w.hidden[p.id]);
 
     this.modeTimer -= dt;
@@ -181,7 +182,7 @@ export class MonsterAI implements MonsterNet {
     this.clock += dt;
     if (Math.hypot(this.x - this.anchor.x, this.z - this.anchor.z) > 8) this.anchor = { x: this.x, z: this.z, t: this.clock };
     else if (this.clock - this.anchor.t > 22 && (this.mode === 'patrol' || this.mode === 'search' || this.mode === 'investigate' || this.mode === 'idle')) {
-      const rooms = ROOMS.filter((r) => (r.id !== 'boiler' || w.doors['2']) && (r.id !== 'ward' || w.doors['1']));
+      const rooms = ROOMS.filter((r) => open(r.id, w.doors));
       let best = rooms[0], bd = -1;
       for (const r of rooms) { const c = cellCenter(r.door[0], r.door[1]); const d = Math.hypot(c.x - this.x, c.z - this.z) * (0.6 + h.rand() * 0.8); if (d > bd) { bd = d; best = r; } }
       this.setMode('patrol');
@@ -192,7 +193,7 @@ export class MonsterAI implements MonsterNet {
     }
 
     // --- Durum makinesi ---
-    if (w.elevatorCalled && this.mode !== 'retreat' && this.mode !== 'chase' && this.mode !== 'hunt') this.setMode('hunt');
+    if (w.chainCut && this.mode !== 'retreat' && this.mode !== 'chase' && this.mode !== 'hunt') this.setMode('hunt');
     switch (this.mode) {
       case 'idle':
       case 'patrol':
@@ -259,7 +260,7 @@ export class MonsterAI implements MonsterNet {
           const cc = cellCenter(best.cx, best.cz);
           this.goTo(cc.x, cc.z, h);
         }
-        if (this.modeTimer <= 0) this.setMode(w.elevatorCalled ? 'hunt' : 'patrol');
+        if (this.modeTimer <= 0) this.setMode(w.chainCut ? 'hunt' : 'patrol');
         break;
     }
 
@@ -292,7 +293,7 @@ export class MonsterAI implements MonsterNet {
         if (Math.hypot(p.x - this.x, p.z - this.z) < 1.0) {
           h.emit({ e: 'jumpscare', pid: p.id });
           h.down(p);
-          this.setMode('retreat', w.elevatorCalled ? 8 : 18);
+          this.setMode('retreat', w.chainCut ? 8 : 16);
           break;
         }
       }

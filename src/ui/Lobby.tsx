@@ -4,9 +4,9 @@ import { CHARACTERS, charOf } from '../game/characters';
 import type { Session } from './App';
 import { CharacterSelect } from './CharacterSelect';
 
-interface Props { session: Session; error: string; onStart: () => void; onLeave: () => void; onAddBot: () => void; onChar: (c: number) => void; myChar: number }
+interface Props { session: Session; error: string; onStart: () => void; onLeave: () => void; onAddBot: () => void; onRemoveBot: (id: string) => void; onChar: (c: number) => void; myChar: number }
 
-export function Lobby({ session, error, onStart, onLeave, onAddBot, onChar, myChar }: Props) {
+export function Lobby({ session, error, onStart, onLeave, onAddBot, onRemoveBot, onChar, myChar }: Props) {
   const host = session.role === 'host';
   const [copied, setCopied] = useState(false);
   return (
@@ -25,6 +25,7 @@ export function Lobby({ session, error, onStart, onLeave, onAddBot, onChar, myCh
                   <span className="char-swatch sm" style={{ background: `linear-gradient(135deg, ${c.cloth}, ${c.accent})` }} />
                   <div className="pr-meta"><b>{p.name}{p.id === session.myId ? ' (sen)' : ''}</b><small>{c.name} · {c.role}</small></div>
                   {p.bot && <em>BOT</em>}
+                  {p.bot && host && <button className="bot-x" title="Botu çıkar" onClick={() => onRemoveBot(p.id)}>✕</button>}
                 </div>
               );
             })}

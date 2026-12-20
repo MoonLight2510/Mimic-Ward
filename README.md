@@ -1,8 +1,8 @@
-# MIMIC WARD — v0.3
+# MIMIC WARD — v0.8
 
 Tarayıcıda çalışan, 1–4 kişilik co-op psikolojik korku oyunu.
 **Vite + React + TypeScript + Three.js + PeerJS (WebRTC) + Web Audio API.**
-Harici model, doku ya da ses dosyası yok: dokular canvas ile, sesler Web Audio ile üretiliyor.
+Ortam dokuları canvas ile, sesler Web Audio ile üretiliyor. Oyuncu karakterleri gerçek, iskeletli 3D insan modelleri (aşağıda kaynak).
 
 ## 1. Kurulum ve localhost
 
@@ -74,27 +74,34 @@ vercel --prod   # canlıya al
    - `www` için: `CNAME` kaydı → `cname.vercel-dns.com`
 3. SSL sertifikası otomatik gelir. Site HTTPS üzerinden açıldığı için mikrofon/telsiz de çalışır.
 
-## Oynanış (v0.3)
+## Oynanış (v0.8)
 
 **Hikâye.** 13 Mart 1998 gecesi Çamlıca Sanatoryumu'nda nöbet ekibi, koğuş kapısını içeride hastalar varken dışarıdan kilitleyip kaçtı. Geride kalanlar **Nöbetçi**'ye dönüştü:
 - Yüzü dikey olarak yarılıyor.
 - Göğsünde kurbanlarının yüzleri var.
 - Onların sesleriyle konuşuyor.
 
-Sen o ekiptensin. Her "gece" aynı yatakta uyanıyorsun. Bulduğun notlar kendi el yazınla ve adınla yazılmış. Döngüyü kırmanın tek yolu kimseyi geride bırakmamak.
+Sen o ekiptensin. Her "gece" aynı yatakta uyanıyorsun. Bulduğun notlar kendi el yazınla ve adınla yazılmış. Tek çıkış ana kapı.
 
 **Görev zinciri** (eşyalar her oyunda rastgele kaplara dağıtılır, gizli eşyalar için işaretçi yoktur):
-1. **Uyanış:** Komodinleri ara (E basılı), fenerini bul, acil şalteri indir.
-2. **Sigortalar:** Odalardaki çekmece, sandık ve dosya dolaplarında 3 sigorta ara. Bunları alt koridordaki sigorta kutusuna takınca kazan dairesi açılır.
-3. **Benzin ve kaçış:**
-   - İki bidon benzin bul; biri kazan dairesinde.
-   - Benzini jeneratöre dök ve jeneratörü çalıştır (çok gürültülü).
-   - Asansörü çağır ve 30 saniye hayatta kal. Herkes binerse kapı hemen kapanır.
+1. **Uyanış:** Koğuşun ortasındaki masadan el fenerini al (herkese bir tane), acil şalteri indir.
+2. **Sigortalar:** Batı kanadındaki odalarda 3 sigorta ara. Sigorta kutusuna takınca kazan dairesi açılır.
+3. **Jeneratör:** İki bidon benzin bul (biri kazan dairesinde), jeneratöre dök ve çalıştır. Doğu kanadının kapıları açılır.
+4. **Kaçış:**
+   - Doğu kanadında (Röntgen, Çamaşırhane, Şapel, Müdüriyet) zincir makasını bul.
+   - Giriş holündeki ana kapının zincirini kes. Bütün bina duyar.
+   - Kapı motoru 25 saniyede açılır. Dayan ve avluya çık.
+
+**Ölüm ve yeniden başlama:**
+- Yakalanınca yere düşer, sürünürsün. 30 saniye içinde bir arkadaşın seni kaldırmazsa ölürsün ve arkadaşlarını izlersin.
+- Ayakta kimse kalmazsa Nöbetçi hepinizi bitirir (sinematik) ve gece baştan başlar.
+- Kaçmak için herkesin hayatta olması gerekmez. İçeride ayakta kimse kalmayınca kaçış sinematiği ve bitiş ekranı gelir. Oda sahibi "YENİ GECE" ile herkesi baştan başlatabilir.
 
 **Mekanikler:**
-- **Süreli odalar:** Odada 40 saniyelik bir sayaç işler. Süre dolarsa alarm çalar, ışıklar kızarır ve Nöbetçi gelir. Dışarı çıkınca sayaç yavaşça dolar.
+- **Süreli odalar:** Odada 35 saniyelik bir sayaç işler. Süre dolarsa alarm çalar, ışıklar kızarır ve Nöbetçi gelir. Dışarı çıkınca sayaç yavaşça dolar.
 - **Saklanma:** Metal dolaplara girebilirsin. O yaklaşınca nefesini tut (BOŞLUK / 🫁). Nefesin biterse seni duyar. Dolaba girerken görülürsen seni çıkarır.
-- **Kurusıkı** (güvenlik odasında): Nöbetçi'yi 18 saniye bayıltır. Iskalarsan patlama sesi onu sana getirir.
+- **Kurusıkı** (güvenlik odasında): Nöbetçi'yi 15 saniye yere serer. Iskalarsan patlama sesi onu sana getirir.
+- **Havalandırmalar:** Duvardaki ızgaralardan sürünerek bağlı olduğu başka odaya geçebilirsin. Nöbetçi sığmaz.
 - **Akıl sağlığı:** Karanlıkta ve Nöbetçi'yi gördükçe azalır. Azaldıkça şunlar başlar:
   - Adını fısıldayan sesler ve sahte ayak sesleri
   - Duvarlarda adının yazılı olduğu kanlı yazılar
@@ -105,14 +112,14 @@ Sen o ekiptensin. Her "gece" aynı yatakta uyanıyorsun. Bulduğun notlar kendi 
   Sakinleştirici aklını toparlar.
 - **Nöbetçi:** Sürekli devriye gezer ve odaları kolaçan eder. Seni görürse kovalar. Arama seslerini, koşmayı, silahı ve jeneratörü duyar.
 
-**Karakterler:**
+**Karakterler** (adını oyuncu kendisi girer):
 
 | Karakter | Yetenek |
 |---|---|
-| Elif | Arkadaşlarını 2 kat hızlı kaldırır |
-| Kaan | 2 kat hızlı arar, pili uzun dayanır |
-| Deniz | Daha hızlı koşar, daha az yorulur |
-| Dr. Selim | Akıl kaybı yarıya iner, sahte sesleri `[TAKLİT]` diye işaretler |
+| Gece Hemşiresi | Arkadaşlarını 2 kat hızlı kaldırır |
+| Elektrik Teknisyeni | 2 kat hızlı arar, pili uzun dayanır |
+| Hasta #98 | Daha hızlı koşar, daha az yorulur |
+| Psikiyatrist | Akıl kaybı yarıya iner, sahte sesleri `[TAKLİT]` diye işaretler |
 
 **PC ve mobil:** Telefonda dokunmatik kontroller otomatik açılır. Sol tarafta sanal joystick var; ileri itince koşarsın. Sağ tarafı kaydırarak bakarsın. Butonlar: ✋ etkileşim, 🔦 fener, ⤓ çömel, ⚡ şarj, 💥 ateş, 💊 hap, 📓 defter. Oyun yatay tutulmalı.
 
@@ -139,6 +146,10 @@ src/
   net/     Net.ts              — PeerJS host/client + telsiz (sesli sohbet)
   ui/      App, Menu, Lobby, GameView, HUD, styles.css
 ```
+
+## Kaynaklar
+
+- Oyuncu karakterleri: [Microsoft Rocketbox Avatar Library](https://github.com/microsoft/Microsoft-Rocketbox) (MIT lisansı). Modeller web için küçültülüp GLB'ye çevrildi; bekleme ve çömelme animasyonları kütüphanenin kendi animasyonları, yürüme ve koşma animasyonları three.js örneklerindeki Mixamo "Soldier" animasyonlarından aktarıldı.
 
 ## Bilinen sınırlar
 

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { buildLevel } from './level';
 import { buildMonster, buildCharacter } from './models';
+import { charsReady, preloadCharacters } from './skinned';
 import { PostFX } from './postfx';
 import { dotTexture } from './textures';
 import { buildInteractables } from '../game/interactables';
@@ -151,6 +152,8 @@ export class CharPreview {
     this.loop();
   }
   setChar(id: number) {
+    if (!charsReady()) preloadCharacters().then(() => { if (charsReady() && this.cur === id && !this.disposed) this.setChar(id); });
+    this.cur = id;
     if (this.model) this.scene.remove(this.model);
     const m = buildCharacter(id);
     m.flash.intensity = 0;
@@ -169,5 +172,6 @@ export class CharPreview {
     if (this.model) { this.model.rotation.y = this.rot + Math.PI; this.update?.(dt); }
     this.renderer.render(this.scene, this.camera);
   };
-  dispose() { cancelAnimationFrame(this.raf); window.removeEventListener('resize', this.resize); this.renderer.dispose(); this.renderer.domElement.remove(); }
+  private cur = -1; private disposed = false;
+  dispose() { this.disposed = true; cancelAnimationFrame(this.raf); window.removeEventListener('resize', this.resize); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }

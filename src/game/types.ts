@@ -16,6 +16,7 @@ export interface PlayerNet {
   holding: boolean;   // dolapta nefes tutuyor
   downed: boolean;
   downedAt: number;
+  dead: boolean;      // kanayarak öldü — oyun sonuna kadar izler
   escaped: boolean;
   bot?: boolean;
 }
@@ -23,10 +24,10 @@ export interface PlayerNet {
 export type MonsterMode = 'patrol' | 'search' | 'investigate' | 'chase' | 'retreat' | 'hunt' | 'idle' | 'stunned';
 export interface MonsterNet { x: number; z: number; yaw: number; mode: MonsterMode; speed: number }
 
-export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | '';
+export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | 'cutter' | '';
 
 export interface WorldState {
-  stage: number;               // 1 koğuş · 2 arama · 3 kazan dairesi · 4 bitti
+  stage: number;               // 1 koğuş · 2 sigortalar · 3 kazan dairesi · 4 doğu kanadı/kaçış · 5 bitti
   doors: Record<string, boolean>;
   flashlights: Record<string, boolean>;
   fileRead: boolean;
@@ -45,13 +46,11 @@ export interface WorldState {
   roomTimers: Record<string, number>;
   alarmRoom: string;
   alarmUntil: number;
-  elevatorCalled: boolean;
-  elevatorArrive: number;
-  elevatorClose: number;
-  breaths: number;
-  wipeAt: number;
+  cutter: number;              // zincir makası
+  chainCut: boolean;
+  gateOpenAt: number;          // ana kapı motoru bitince açılır
   stunUntil: number;
-  ended: null | { reason: 'escape' | 'wipe'; escaped: string[]; left: string[] };
+  ended: null | { reason: 'escape' | 'wipe'; escaped: string[]; left: string[]; time: number };
   time: number;
 }
 
@@ -62,7 +61,7 @@ export type GameEvent =
   | { e: 'revived'; pid: string; by: string }
   | { e: 'respawn'; pid: string; x: number; z: number }
   | { e: 'msg'; text: string; tone?: 'info' | 'warn' | 'radio' }
-  | { e: 'sound'; s: 'door' | 'pickup' | 'breaker' | 'generator' | 'elevator' | 'fusebox' | 'locked' | 'pour' | 'locker' | 'open'; x: number; z: number }
+  | { e: 'sound'; s: 'door' | 'pickup' | 'breaker' | 'generator' | 'elevator' | 'fusebox' | 'locked' | 'pour' | 'locker' | 'open' | 'vent' | 'chain'; x: number; z: number }
   | { e: 'mimic'; x: number; z: number; name: string; text: string; target: string; pa: boolean }
   | { e: 'file'; pid: string }
   | { e: 'found'; pid: string; id: string; item: ItemType; note?: number }
@@ -70,7 +69,11 @@ export type GameEvent =
   | { e: 'unhide'; pid: string; x: number; z: number; yaw: number }
   | { e: 'shot'; pid: string; x: number; z: number; hit: boolean }
   | { e: 'alarm'; room: string; x: number; z: number }
-  | { e: 'pill'; pid: string };
+  | { e: 'pill'; pid: string }
+  | { e: 'died'; pid: string }
+  | { e: 'escaped'; pid: string }
+  | { e: 'vent'; pid: string; x: number; z: number; yaw: number }
+  | { e: 'gate'; x: number; z: number };
 
 export type ToHost =
   | { t: 'hello'; name: string; char: number }
@@ -87,4 +90,5 @@ export type ToClient =
   | { t: 'start'; players: LobbyPlayer[] }
   | { t: 'snap'; players: PlayerNet[]; monster: MonsterNet; world: WorldState }
   | { t: 'ev'; ev: GameEvent }
-  | { t: 'full' };
+  | { t: 'full' }
+  | { t: 'restart' };

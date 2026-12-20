@@ -23,11 +23,13 @@ const X = {
   clock: <><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2.5M9 2h6" /></>,
   pin: <><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2.2" /></>,
   heart: <path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" />,
+  cutter: <><circle cx="7" cy="18" r="3" /><circle cx="17" cy="18" r="3" /><path d="M9 16L15 4M15 16L9 4" /></>,
+  gate: <><path d="M4 21V5h16v16M8 5v16M12 5v16M16 5v16" /><path d="M4 12h16" /></>,
   empty: <><circle cx="12" cy="12" r="8" /><path d="M7 17L17 7" /></>,
   elevator: <><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M12 3v18M9 9l-1.5 2h3zM15 15l1.5-2h-3z" /></>,
 };
 const ITEM_ICON: Record<string, ReactElement> = {
-  flashlight: ICONS.torch, fuse: X.fuse, fuel: X.fuel, gun: ICONS.gun, ammo: ICONS.gun, battery: X.battery, pill: ICONS.pill, note: X.note, '': X.empty,
+  flashlight: ICONS.torch, cutter: X.cutter, fuse: X.fuse, fuel: X.fuel, gun: ICONS.gun, ammo: ICONS.gun, battery: X.battery, pill: ICONS.pill, note: X.note, '': X.empty,
 };
 const MOBILE_KEY: Record<string, string> = { E: '✋', F: 'FENER', 'BOŞLUK': 'NEFES', SHIFT: 'joystick ileri', C: 'ÇÖMEL', FARE: 'sağ tarafı kaydır', W: 'sol joystick', A: '', S: '', D: '', '⏱': '⏱' };
 
@@ -118,7 +120,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
           <div className={`h-card ${s.objective.glitch ? 'glitch' : ''}`} key={s.objective.title.split('(')[0]}>
             <div className="h-card-head">
               <span className="h-tag">GÖREV</span>
-              <span className="h-pips">{[1, 2, 3].map((i) => <i key={i} className={i < s.stage ? 'done' : i === s.stage ? 'cur' : ''} />)}</span>
+              <span className="h-pips">{[1, 2, 3, 4].map((i) => <i key={i} className={i < s.stage ? 'done' : i === s.stage ? 'cur' : ''} />)}</span>
               {s.zone && <span className="h-zone"><Icon d={X.pin} />{s.zone}</span>}
             </div>
             <div className="h-title">{s.objective.title}</div>
@@ -135,7 +137,8 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
         {s.touch && (
           <div className="h-inv mini">
             {s.inv.fuses > 0 || s.stage === 2 ? <span className={s.inv.fuses ? 'has' : ''}><Icon d={X.fuse} />{s.inv.fuses}/3</span> : null}
-            {s.stage >= 2 && <span className={s.inv.fuel ? 'has' : ''}><Icon d={X.fuel} />{s.inv.fuel}{s.stage >= 3 ? `·${s.inv.fuelPoured}/2` : ''}</span>}
+            {s.stage >= 2 && s.stage < 4 && <span className={s.inv.fuel ? 'has' : ''}><Icon d={X.fuel} />{s.inv.fuel}{s.stage >= 3 ? `·${s.inv.fuelPoured}/2` : ''}</span>}
+            {s.stage >= 4 && <span className={s.inv.cutter ? 'has' : ''}><Icon d={X.cutter} />{s.inv.cutter}</span>}
           </div>
         )}
         <div className="h-feed">
@@ -157,9 +160,11 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
 
       {zoneShown && !s.touch && <div className="h-zone-big" key={zoneShown}>{zoneShown}</div>}
 
-      {s.elevator !== null && !s.ended && (
-        <div className={`h-pill ${s.elevator < 0 ? 'urgent' : ''}`}><Icon d={X.elevator} />{s.elevator >= 0 ? `Asansör geliyor · ${Math.ceil(s.elevator)}s` : `Kapılar kapanıyor · ${Math.ceil(-s.elevator)}s`}</div>
+      {s.gate !== null && !s.ended && (
+        <div className="h-pill urgent"><Icon d={X.gate} />{`Ana kapı açılıyor · ${Math.ceil(s.gate)}s`}</div>
       )}
+      {s.escapedWait && <div className="h-banner esc"><b>KAÇTIN</b><span>Avludasın. İçeridekiler kaçana ya da düşene kadar bekle.</span></div>}
+      {s.dead && <div className="h-banner dead"><b>ÖLDÜN</b><span>{s.spectate ? `İzleniyor: ${s.spectate}` : 'Ayakta kimse kalmadı...'}</span></div>}
 
       {/* yaşamsal göstergeler */}
       <div className="h-vitals">
@@ -171,7 +176,8 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
 
       {!s.touch && (
         <div className="h-inv">
-          <span className={s.inv.fuses ? 'has' : ''} title="Sigorta"><Icon d={X.fuse} />{s.inv.fuses}/3</span>
+          {s.stage < 4 && <span className={s.inv.fuses ? 'has' : ''} title="Sigorta"><Icon d={X.fuse} />{s.inv.fuses}/3</span>}
+          {s.stage >= 4 && <span className={s.inv.cutter ? 'has' : ''} title="Zincir makası"><Icon d={X.cutter} />{s.inv.cutter}</span>}
           {s.stage >= 2 && <span className={s.inv.fuel ? 'has' : ''} title="Benzin"><Icon d={X.fuel} />{s.inv.fuel}{s.stage >= 3 ? ` · ${s.inv.fuelPoured}/2` : ''}</span>}
           {s.inv.gun && <span className="has gun" title="Kurusıkı (G)"><Icon d={ICONS.gun} />{s.inv.ammo}</span>}
           {s.inv.pills > 0 && <span className="has" title="Sakinleştirici (H)"><Icon d={ICONS.pill} />{s.inv.pills}</span>}
@@ -180,10 +186,9 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       )}
 
       <div className="h-team">
-        <div className="h-breaths" title="Ortak nefes hakkı">{Array.from({ length: Math.max(0, s.breaths) }).map((_, i) => <Icon key={i} d={X.heart} />)}</div>
         {s.players.length > 1 && s.players.map((p, i) => (
-          <div key={i} className={`h-mate ${p.downed ? 'down' : ''} ${p.escaped ? 'esc' : ''}`}>
-            <i style={{ background: PLAYER_COLORS[p.color] }} />{p.name}{p.me ? ' (sen)' : ''}<small>{p.downed ? 'BAYGIN' : p.hidden ? 'saklanıyor' : ''}</small>
+          <div key={i} className={`h-mate ${p.downed ? 'down' : ''} ${p.dead ? 'dead' : ''} ${p.escaped ? 'esc' : ''}`}>
+            <i style={{ background: PLAYER_COLORS[p.color] }} />{p.name}{p.me ? ' (sen)' : ''}<small>{p.dead ? 'ÖLDÜ' : p.escaped ? 'KAÇTI' : p.downed ? 'YERDE' : p.hidden ? 'saklanıyor' : ''}</small>
           </div>
         ))}
       </div>
@@ -220,26 +225,33 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       {s.jumpscare && <div className="js-overlay" />}
       {s.jsBlood && <div className="js-blood"><div className="crack" /></div>}
       {s.downed && (
-        <div className="downed">
-          <div className="big">{s.downed.wipe ? 'BAYILDIN' : 'YARALANDIN'}</div>
-          <div>{s.downed.wipe ? 'Herkes yerde...' : <>Sürünerek arkadaşlarına ulaş — seni kaldırabilirler<br /><small>{Math.ceil(s.downed.bleed)} sn sonra kendine gelirsin</small></>}</div>
+        <div className={`downed ${s.downed.bleed < 10 ? 'crit' : ''}`}>
+          <div className="big">YERE DÜŞTÜN</div>
+          <div>Sürünerek arkadaşlarına ulaş — seni kaldırabilirler</div>
+          <div className="bleed"><i style={{ width: `${(s.downed.bleed / s.downed.max) * 100}%` }} /></div>
+          <small>{Math.ceil(s.downed.bleed)} sn içinde kaldırılmazsan öleceksin</small>
         </div>
       )}
 
-      {s.ended && (
+      {s.ended && !s.ended.restarting && (
         <div className="center-overlay ending">
-          <div className="big">{s.ended.all ? 'DÖNGÜ KIRILDI?' : s.ended.escaped ? 'GECE TEKRAR BAŞLAYACAK' : s.ended.escapedNames.length ? 'GERİDE KALDIN' : 'NÖBET BİTMEDİ'}</div>
+          <div className="end-kicker">{s.ended.reason === 'escape' ? 'GECE SONA ERDİ' : 'NÖBET BİTMEDİ'}</div>
+          <div className="big">{s.ended.escaped ? (s.ended.all ? (s.players.length > 1 ? 'HEPİNİZ KAÇTINIZ' : 'KAÇTIN') : 'KAÇTIN') : 'GERİDE KALDIN'}</div>
           <p>
-            {s.ended.all
-              ? 'Kapılar kapandı. Kimse geride kalmadı. Asansörün aynasında bu sefer sadece yorgun yüzler var... Ama ekranda hâlâ "B-101" yazıyor.'
-              : s.ended.escaped
-                ? `Kapılar ${s.ended.leftNames.join(', ')} adlı kişinin yüzüne kapandı. Yarın gece, Nöbetçi'nin göğsünde yeni bir yüz olacak. Ve sen yine o yatakta uyanacaksın.`
-                : s.ended.escapedNames.length
-                  ? `${s.ended.escapedNames.join(', ')} seni bıraktı. Tıpkı 1998'de senin onları bıraktığın gibi. Nöbetçi artık senin sesinle konuşuyor.`
-                  : 'Floresanlar söndü. Bir yerlerde bir kalem kâğıda dokunuyor: "Gece ..."'}
+            {s.ended.escaped
+              ? s.ended.all
+                ? 'Ana kapıdan avluya, avludan karanlık yola koştunuz. Arkanızda Çamlıca Sanatoryumu sessizce bekliyor.'
+                : `Sen kurtuldun. ${s.ended.leftNames.join(', ')} içeride kaldı — Nöbetçi'nin göğsünde yeni bir yüz olacak.`
+              : `${s.ended.escapedNames.join(', ')} kaçtı. Sen içeride kaldın. Nöbetçi artık senin sesinle konuşuyor.`}
           </p>
+          <div className="end-stats">
+            <div><small>SÜRE</small><b>{`${Math.floor(s.ended.time / 60)}:${String(Math.floor(s.ended.time % 60)).padStart(2, '0')}`}</b></div>
+            <div><small>KURTULANLAR</small><b>{s.ended.escapedNames.join(', ') || '—'}</b></div>
+            <div><small>GERİDE KALANLAR</small><b>{s.ended.leftNames.join(', ') || '—'}</b></div>
+            <div><small>NOTLAR</small><b>{s.ended.notes}/{NOTES.length}</b></div>
+          </div>
           <div className="menu-buttons">
-            {onRetry && <button onClick={onRetry}>TEKRAR UYAN</button>}
+            {s.ended.canRestart && onRetry ? <button className="primary" onClick={onRetry}>YENİ GECE</button> : <span className="hint">Oda sahibinin yeni geceyi başlatması bekleniyor...</span>}
             <button onClick={onExit}>ANA MENÜ</button>
           </div>
         </div>

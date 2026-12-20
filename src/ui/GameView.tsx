@@ -5,9 +5,9 @@ import { HUD } from './HUD';
 import { TouchControls } from './TouchControls';
 import { IosTip } from './IosTip';
 
-interface Props { session: Session; settings: Settings; onExit: () => void; onRetrySolo?: () => void; onSettings: (s: Settings) => void }
+interface Props { session: Session; settings: Settings; onExit: () => void; onRestart: () => void; onSettings: (s: Settings) => void }
 
-export function GameView({ session, settings, onExit, onRetrySolo, onSettings }: Props) {
+export function GameView({ session, settings, onExit, onRestart, onSettings }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [hud, setHud] = useState<HudState | null>(null);
@@ -20,7 +20,7 @@ export function GameView({ session, settings, onExit, onRetrySolo, onSettings }:
     let g: Game | null = null;
     try {
       g = new Game(ref.current!, session.role, session.myId, session.players, settings, session.net, session.voice, setHud,
-        session.trailer ? 'trailer' : 'play', onExit);
+        session.trailer ? 'trailer' : 'play', onExit, onRestart);
       gameRef.current = g;
       (window as any).__game = g;
     } catch (e: any) {
@@ -39,11 +39,11 @@ export function GameView({ session, settings, onExit, onRetrySolo, onSettings }:
       <div ref={ref} className="game-canvas" />
       {err && <div className="center-overlay"><div className="error">{err}</div><button onClick={onExit}>MENÜ</button></div>}
       {shown && (
-        <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={onRetrySolo}
+        <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={session.role !== 'client' && !session.trailer ? () => gameRef.current?.restart() : undefined}
           onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
           code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} settings={settings} onSettings={onSettings} />
       )}
-      {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => { pausedAt.current = performance.now(); setMPaused(true); }} onIosTip={() => setIosTip(true)} />}
+      {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !hud.dead && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => { pausedAt.current = performance.now(); setMPaused(true); }} onIosTip={() => setIosTip(true)} />}
       {iosTip && <IosTip onClose={() => setIosTip(false)} />}
       {hud?.touch && hud.cine && <div className="touch-skip" onPointerDown={() => gameRef.current?.skipCinematic()} />}
       {hud?.touch && (hud.note || hud.file) && <div className="touch-skip" onPointerDown={() => gameRef.current?.press('interact')} />}

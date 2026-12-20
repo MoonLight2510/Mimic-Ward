@@ -2,46 +2,47 @@
 // Lejant:
 //  #  duvar              .  zemin
 //  1  koğuş kapısı (şalterle açılır)   2  kazan dairesi kapısı (sigortalarla)
-//  3  asansör kapısı     E  asansör kabini
+//  4  doğu kanadı kapıları (jeneratörle açılır)   5  ana giriş kapısı (zincir kesilince)
+//  X  avlu (dışarısı)    T  fener masası   V  havalandırma girişi   G  ana kapı zinciri
 //  S  doğma noktası      f  hasta dosyası (duvar panosu)   b  acil şalter
-//  x  sigorta kutusu     g  jeneratör      e  asansör çağırma paneli
+//  x  sigorta kutusu     g  jeneratör
 //  n  komodin (çekmece)  D  masa (çekmeceler)  c  sandık  K  dosya dolabı   L  saklanma dolabı (metal)
 //  B  yatak  s sedye  i serum askısı  w tekerlekli sandalye
 export const CELL = 2.5;
 export const WALL_H = 2.9;
 
 export const MAP: string[] = [
-  '##############################',
-  '#Bn.Bn.#K.D.K#K..K.L#KKK.KKKL#',
-  '#L....f#.....#.s..s.#........#',
-  '#.S..SL#c...L#L....L#.K.K.K.c#',
-  '#.S..S.#L...L#c.i..c#L......L#',
-  '#L....n#D..c.#.....L#.K.K.K.D#',
-  '#Bn..Lb#L...K#D....K#c.L.....#',
-  '###1######.#####.#######.#####',
-  '#............................#',
-  '##.###.##.#####.###.###.##.###',
-  '#K..K#.#D..K#K..L#c..K#.#c..c#',
-  '#L..L#.#L..L#L...#s..s#.#L..L#',
-  '#c..L#.#L..c#D..c#L..L#.#K..L#',
-  '#D..K#.#K..D#K..L#L.sc#.#c..c#',
-  '######.################.######',
-  '#............x...............#',
-  '##############2###############',
-  '#####c..................L#####',
-  '#####L...................#####',
-  '#####....K....g.....K....#####',
-  '#####...................L#####',
-  '#####L.......e..........c#####',
-  '##############3###############',
-  '#############EEE##############',
-  '##############################',
+  '#################################################',
+  '#Bn.Bn.#K.D.K#K..KVL#KKKVKKKL#K.V.L#c.K.L########',
+  '#L....f#....V#.s..s.#........#.s..L#....L########',
+  '#.S..SL#c...L#L....L#.K.K.K.c#D...c#K.c..########',
+  '#.ST.S.#L...L#c.i..c#L......L#...s.#...cK########',
+  '#L....n#D..c.#.....L#.K.K.K.D#L...K#V...L########',
+  '#Bn..Lb#L...K#D....K#c.L.....#c..LD#D..Lc########',
+  '###1######.#####.#######.#######.#####.##########',
+  '#............................4...........########',
+  '##.###.##.#####.###.###.##.#####.##.##.##########',
+  '#K..K#.#D..K#K..L#c..K#.#c..c#L..K#.#K..L########',
+  '#L..L#.#L..L#L...#s..s#.#L..L#c..L#.#D..K########',
+  '#c..L#.#L..c#D..c#L..L#.#K..L#s..c#.#...c########',
+  '#D.VK#.#KV.D#K..L#L.sc#.#c.Vc#LV.D#.#LV.L########',
+  '######.################.###########.#############',
+  '#............x...............4...........########',
+  '##############2####################.######XXXXXX#',
+  '#####c..................L#####L.c.K..Kc.L#XXXXXX#',
+  '#####L...................#####..........G#XXXXXX#',
+  '#####....K....g.....K....#####..D.....D..5XXXXXX#',
+  '#####...................L#####...........#XXXXXX#',
+  '#####L..................c#####L.c..L..c.L#XXXXXX#',
+  '##########################################XXXXXX#',
+  '#################################################',
+  '#################################################',
 ];
 
 export const W = MAP[0].length;
 export const H = MAP.length;
 
-export type DoorId = '1' | '2' | '3';
+export type DoorId = '1' | '2' | '4' | '5';
 
 export function cellAt(cx: number, cz: number): string {
   if (cx < 0 || cz < 0 || cx >= W || cz >= H) return '#';
@@ -51,7 +52,7 @@ export const cellCenter = (cx: number, cz: number) => ({ x: cx * CELL + CELL / 2
 export const toCell = (x: number, z: number) => ({ cx: Math.floor(x / CELL), cz: Math.floor(z / CELL) });
 export const wp = (cx: number, cz: number, y = 1.6): [number, number, number] => [cx * CELL + CELL / 2, y, cz * CELL + CELL / 2];
 
-export function isDoor(c: string): c is DoorId { return c === '1' || c === '2' || c === '3'; }
+export function isDoor(c: string): c is DoorId { return c === '1' || c === '2' || c === '4' || c === '5'; }
 
 export function isSolid(cx: number, cz: number, openDoors: Record<string, boolean>): boolean {
   const c = cellAt(cx, cz);
@@ -78,13 +79,27 @@ export const ROOMS: Room[] = [
   { id: 'morgue', name: 'MORG', x0: 18, z0: 10, x1: 21, z1: 13, timed: true, door: [19, 9] },
   { id: 'storage', name: 'DEPO', x0: 25, z0: 10, x1: 28, z1: 13, timed: true, door: [26, 9] },
   { id: 'boiler', name: 'KAZAN DAİRESİ', x0: 5, z0: 17, x1: 24, z1: 21, timed: false, door: [14, 16] },
+  { id: 'xray', name: 'RÖNTGEN', x0: 30, z0: 1, x1: 34, z1: 6, timed: true, door: [32, 7] },
+  { id: 'laundry', name: 'ÇAMAŞIRHANE', x0: 36, z0: 1, x1: 40, z1: 6, timed: true, door: [38, 7] },
+  { id: 'chapel', name: 'ŞAPEL', x0: 30, z0: 10, x1: 33, z1: 13, timed: true, door: [32, 9] },
+  { id: 'director', name: 'MÜDÜRİYET', x0: 37, z0: 10, x1: 40, z1: 13, timed: true, door: [38, 9] },
+  { id: 'lobby', name: 'GİRİŞ HOLÜ', x0: 30, z0: 17, x1: 40, z1: 21, timed: false, door: [35, 16] },
 ];
+/** Kilitli kanatlar: oda → gereken kapı */
+export const ROOM_DOOR: Record<string, string> = { ward: '1', boiler: '2', xray: '4', laundry: '4', chapel: '4', director: '4', lobby: '4' };
+/** Havalandırma çiftleri (iki uç birbirine bağlı) */
+export const VENTS: [[number, number], [number, number]][] = [
+  [[12, 2], [3, 13]], [[18, 1], [9, 13]], [[24, 1], [27, 13]], [[32, 1], [38, 13]], [[31, 13], [36, 5]],
+];
+export const isYard = (cx: number, cz: number) => cellAt(cx, cz) === 'X';
 const CORRIDORS = [
   { name: 'ANA KORİDOR', x0: 1, z0: 8, x1: 28, z1: 8 },
-  { name: 'ALT KORİDOR', x0: 1, z0: 15, x1: 28, z1: 15 },
+  { name: 'ALT KORİDOR', x0: 1, z0: 15, x1: 40, z1: 15 },
+  { name: 'DOĞU KORİDORU', x0: 29, z0: 8, x1: 40, z1: 8 },
+  { name: 'DOĞU GEÇİDİ', x0: 35, z0: 9, x1: 35, z1: 16 },
+  { name: 'AVLU — DIŞARISI', x0: 41, z0: 16, x1: 47, z1: 22 },
   { name: 'GEÇİT', x0: 6, z0: 9, x1: 6, z1: 14 },
   { name: 'GEÇİT', x0: 23, z0: 9, x1: 23, z1: 14 },
-  { name: 'ASANSÖR', x0: 13, z0: 22, x1: 15, z1: 23 },
 ];
 export function roomAt(x: number, z: number): Room | null {
   const { cx, cz } = toCell(x, z);
@@ -108,12 +123,15 @@ export const FIXTURES: { cx: number; cz: number; kind: 0 | 1 | 2 }[] = [
   { cx: 2, cz: 11, kind: 1 }, { cx: 10, cz: 11, kind: 0 }, { cx: 14, cz: 12, kind: 1 }, { cx: 20, cz: 12, kind: 2 }, { cx: 27, cz: 11, kind: 1 },
   { cx: 4, cz: 15, kind: 1 }, { cx: 11, cz: 15, kind: 0 }, { cx: 18, cz: 15, kind: 1 }, { cx: 25, cz: 15, kind: 0 },
   { cx: 8, cz: 18, kind: 1 }, { cx: 14, cz: 18, kind: 0 }, { cx: 20, cz: 20, kind: 1 },
-  { cx: 14, cz: 23, kind: 0 },
+  { cx: 32, cz: 3, kind: 1 }, { cx: 38, cz: 3, kind: 0 }, { cx: 31, cz: 11, kind: 1 }, { cx: 39, cz: 12, kind: 2 },
+  { cx: 31, cz: 8, kind: 0 }, { cx: 36, cz: 8, kind: 1 }, { cx: 35, cz: 12, kind: 1 }, { cx: 32, cz: 15, kind: 1 }, { cx: 38, cz: 15, kind: 0 },
+  { cx: 32, cz: 19, kind: 0 }, { cx: 37, cz: 18, kind: 1 }, { cx: 35, cz: 20, kind: 0 },
 ];
 
 export const EMERGENCY: { cx: number; cz: number }[] = [
   { cx: 6, cz: 8 }, { cx: 16, cz: 8 }, { cx: 27, cz: 8 }, { cx: 6, cz: 13 }, { cx: 23, cz: 10 },
   { cx: 8, cz: 15 }, { cx: 21, cz: 15 }, { cx: 6, cz: 20 }, { cx: 23, cz: 18 }, { cx: 14, cz: 21 },
+  { cx: 30, cz: 8 }, { cx: 35, cz: 10 }, { cx: 30, cz: 15 }, { cx: 35, cz: 16 }, { cx: 40, cz: 19 },
 ];
 
 export type Side = 'N' | 'S' | 'E' | 'W';
@@ -128,6 +146,13 @@ export const SIGNS: { cx: number; cz: number; side: Side; text: string; kind: 'r
   { cx: 20, cz: 8, side: 'S', text: 'B-108 MORG', kind: 'room' },
   { cx: 27, cz: 8, side: 'S', text: 'B-109 DEPO', kind: 'room' },
   { cx: 15, cz: 15, side: 'S', text: 'KAZAN DAİRESİ', kind: 'warn' },
-  { cx: 12, cz: 15, side: 'N', text: 'EXIT ↓', kind: 'exit' },
-  { cx: 14, cz: 21, side: 'E', text: 'EXIT', kind: 'exit' },
+  { cx: 27, cz: 15, side: 'S', text: 'ÇIKIŞ →', kind: 'exit' },
+  { cx: 27, cz: 8, side: 'N', text: 'ÇIKIŞ →', kind: 'exit' },
+  { cx: 30, cz: 8, side: 'N', text: 'DOĞU KANADI', kind: 'warn' },
+  { cx: 31, cz: 8, side: 'N', text: 'C-201 RÖNTGEN', kind: 'room' },
+  { cx: 37, cz: 8, side: 'N', text: 'C-202 ÇAMAŞIRHANE', kind: 'room' },
+  { cx: 31, cz: 8, side: 'S', text: 'C-203 ŞAPEL', kind: 'room' },
+  { cx: 39, cz: 8, side: 'S', text: 'C-204 MÜDÜRİYET', kind: 'room' },
+  { cx: 34, cz: 15, side: 'S', text: 'GİRİŞ HOLÜ →↓', kind: 'exit' },
+  { cx: 40, cz: 20, side: 'E', text: 'ÇIKIŞ', kind: 'exit' },
 ];

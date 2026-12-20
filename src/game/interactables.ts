@@ -1,7 +1,7 @@
 import { CELL, H, MAP, W, cellAt, cellCenter, roomAt } from './map';
 import type { WorldState } from './types';
 
-export type IKind = 'file' | 'breaker' | 'fusebox' | 'generator' | 'elevator' | 'container' | 'locker';
+export type IKind = 'file' | 'breaker' | 'fusebox' | 'generator' | 'container' | 'locker' | 'fltable' | 'vent' | 'gate';
 export type CSub = 'nightstand' | 'desk' | 'chest' | 'cabinet';
 
 export interface Interactable {
@@ -13,12 +13,12 @@ export interface Interactable {
 }
 
 const CHAR: Record<string, [IKind, CSub?]> = {
-  f: ['file'], b: ['breaker'], x: ['fusebox'], g: ['generator'], e: ['elevator'],
+  f: ['file'], b: ['breaker'], x: ['fusebox'], g: ['generator'], T: ['fltable'], V: ['vent'], G: ['gate'],
   n: ['container', 'nightstand'], D: ['container', 'desk'], c: ['container', 'chest'], K: ['container', 'cabinet'], L: ['locker'],
 };
-const WALL_MOUNTED: IKind[] = ['breaker', 'fusebox', 'elevator', 'file'];
+const WALL_MOUNTED: IKind[] = ['breaker', 'fusebox', 'file', 'vent', 'gate'];
 const AGAINST_WALL: (IKind | CSub)[] = ['locker', 'cabinet', 'nightstand', 'desk', 'chest'];
-const HEIGHT: Record<string, number> = { file: 1.45, breaker: 1.4, fusebox: 1.4, elevator: 1.3, generator: 0.7, nightstand: 0.55, desk: 0.75, chest: 0.45, cabinet: 1.0, locker: 1.1 };
+const HEIGHT: Record<string, number> = { file: 1.45, breaker: 1.4, fusebox: 1.4, fltable: 0.85, vent: 0.38, gate: 1.15, generator: 0.7, nightstand: 0.55, desk: 0.75, chest: 0.45, cabinet: 1.0, locker: 1.1 };
 
 export function buildInteractables(): Interactable[] {
   const list: Interactable[] = [];
@@ -65,8 +65,12 @@ export function promptFor(it: Interactable, w: WorldState, pid: string): string 
       if (w.stage < 3 || w.generator) return null;
       if (w.fuelPoured < 2) return w.fuel > 0 ? `[E] Benzin doldur (${w.fuelPoured}/2)` : `Jeneratör — depo boş (${w.fuelPoured}/2 bidon)`;
       return '[E basılı] Jeneratörü çalıştır (GÜRÜLTÜLÜ)';
-    case 'elevator':
-      if (w.elevatorCalled) return null;
-      return w.generator ? '[E] Asansörü çağır' : 'Asansör paneli — elektrik yok';
+    case 'fltable': return w.flashlights[pid] ? null : '[E] Masadaki el fenerini al';
+    case 'vent': return '[E] Havalandırmaya gir (sürün)';
+    case 'gate':
+      if (w.chainCut) return null;
+      if (w.stage < 4) return 'Ana giriş kapısı — zincirli. Kapı motorunda elektrik yok.';
+      if (w.cutter <= 0) return 'Ana kapı zincirli — bir zincir makası bul (doğu kanadı odaları)';
+      return '[E basılı] Zinciri kes (ÇOK GÜRÜLTÜLÜ)';
   }
 }

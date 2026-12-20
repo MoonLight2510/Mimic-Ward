@@ -7,7 +7,7 @@ import { beamTexture, bloodTextTexture, dotTexture } from '../engine/textures';
 import type { ClientNet, HostNet, Voice } from '../net/Net';
 import { charOf, type CharacterDef } from './characters';
 import { CinematicPlayer, INTRO, TRAILER, type Shot } from './cinematic';
-import { HostSim, initialWorld } from './HostSim';
+import { BLEED_OUT, GATE_TIME, HostSim, initialWorld } from './HostSim';
 import { SEARCH_TIME, buildInteractables, promptFor, type Interactable } from './interactables';
 import { CELL, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, toCell, wp, zoneAt } from './map';
 import { lineOfSight } from './pathfinding';
@@ -37,23 +37,25 @@ export interface HudState {
   cine: { caption: string | null; title: string | null; sub: string | null; skippable: boolean } | null;
   messages: HudMsg[];
   subtitle: string | null;
-  downed: { bleed: number; wipe: boolean } | null;
+  downed: { bleed: number; max: number } | null;
   jumpscare: boolean;
   jsBlood: boolean;
   file: string | null;
   note: { title: string; body: string } | null;
   found: { item: ItemType; label: string; id: number } | null;
-  ended: null | { escaped: boolean; reason: 'escape' | 'wipe'; escapedNames: string[]; leftNames: string[]; all: boolean };
-  breaths: number;
-  elevator: number | null;
+  ended: null | { escaped: boolean; reason: 'escape' | 'wipe'; escapedNames: string[]; leftNames: string[]; all: boolean; time: number; notes: number; canRestart: boolean; restarting: boolean };
+  dead: boolean;
+  escapedWait: boolean;
+  gate: number | null;
+  spectate: string | null;
   locked: boolean;
   talking: boolean;
   voice: boolean;
-  players: { name: string; color: number; char: number; downed: boolean; escaped: boolean; me: boolean; hidden: boolean }[];
+  players: { name: string; color: number; char: number; downed: boolean; dead: boolean; escaped: boolean; me: boolean; hidden: boolean }[];
   fear: number;
   sanity: number;
   charName: string;
-  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[] };
+  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[]; cutter: number };
   room: { name: string; time: number; max: number } | null;
   alarm: boolean;
   hidden: { breath: number; holding: boolean; danger: number } | null;
@@ -69,14 +71,14 @@ export type Action = 'interact' | 'flash' | 'shoot' | 'crouch' | 'charge' | 'jou
 
 const EYE = 1.62, CROUCH_EYE = 1.0, RADIUS = 0.3;
 const ITEM_LABEL: Record<string, string> = {
-  flashlight: 'El feneri', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
+  flashlight: 'El feneri', cutter: 'Zincir makası', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
 };
 
 interface TutStep { text: string; keys: string[]; done: (g: Game) => boolean; maxTime?: number }
 const TUTORIAL: TutStep[] = [
   { text: 'Etrafına bak', keys: ['FARE'], done: (g) => g.tLook > 2.0 },
   { text: 'Yürü', keys: ['W', 'A', 'S', 'D'], done: (g) => g.tMoved > 3 },
-  { text: 'Karanlıktasın. Komodinleri ara — basılı tut', keys: ['E'], done: (g) => !!g.worldRef.flashlights[g.myIdRef] },
+  { text: 'Karanlıktasın. Koğuşun ortasındaki masadan el fenerini al', keys: ['E'], done: (g) => !!g.worldRef.flashlights[g.myIdRef] },
   { text: 'Feneri aç / kapa', keys: ['F'], done: (g) => g.flOnRef },
   { text: 'Metal dolaplara saklanabilirsin. O yaklaşınca nefesini tut', keys: ['E', 'BOŞLUK'], done: () => false, maxTime: 8 },
   { text: 'Kapının yanındaki acil şalteri indir', keys: ['E'], done: (g) => g.worldRef.breaker },
@@ -113,7 +115,9 @@ export class Game {
   private battery = 100; private flOn = false; private charging = false;
   private crouch = false; private eye = EYE;
   private stepAcc = 0; private bob = 0;
-  private downed = false; private downedAt = 0;
+  private downed = false; private downedAt = 0; private dead = false;
+  private vent: { t: number; to: { x: number; z: number; yaw: number }; done: boolean } | null = null;
+  keepNet = false; private restartTimer = 0; private specPos = new THREE.Vector3(); private specIdx = 0;
   private escaped = false;
   private progress = 0; private progressTarget = '';
   private journal = false;
@@ -158,7 +162,7 @@ export class Game {
   private hbTimer = 0; private crackTimer = 3; private mStepAcc = 0;
   private js: { t: number; fake?: boolean } | null = null;
   private shake = 0;
-  private doorOpen: Record<string, number> = { '1': 0, '2': 0, '3': 0 };
+  private doorOpen: Record<string, number> = { '1': 0, '2': 0, '4': 0, '5': 0 };
   private beacon: THREE.Group;
   private beaconMat: THREE.MeshBasicMaterial;
   private dust: THREE.Points;
@@ -184,6 +188,7 @@ export class Game {
     private onHud: (s: HudState) => void,
     private mode: GameMode = 'play',
     private onCineEnd: () => void = () => {},
+    private onRestart: () => void = () => {},
   ) {
     this.world = initialWorld(lobby.length);
     const me = lobby.find((p) => p.id === myId);
@@ -291,7 +296,7 @@ export class Game {
 
   private startPlayMessages() {
     this.pushMsg(`${this.ch.name} — ${this.ch.perk}`, 'info', 7);
-    this.pushMsg('...yine bu yatak. Karanlık. Önce bir fener bul.', 'radio', 6);
+    this.pushMsg('...yine bu yatak. Karanlık. Ortadaki masada fenerler olmalı.', 'radio', 6);
   }
   skipCinematic() { this.cine?.skip(); }
 
@@ -301,6 +306,7 @@ export class Game {
   }
 
   private onServer(m: ToClient) {
+    if (m.t === 'restart') { this.keepNet = true; this.onRestart(); return; }
     if (m.t === 'snap') {
       this.world = m.world;
       this.monsterNet = m.monster;
@@ -309,8 +315,9 @@ export class Game {
         seen.add(p.id);
         this.snapPlayers.set(p.id, p);
         if (p.id === this.myId) {
-          if (p.downed && !this.downed) { this.downed = true; this.downedAt = performance.now(); }
+          if (p.downed && !this.downed) { this.downed = true; this.downedAt = performance.now() - Math.max(0, (m.world.time - p.downedAt) * 1000); }
           if (!p.downed && this.downed && !this.js) this.downed = false;
+          if (p.dead && !this.dead) { this.dead = true; this.leaveHide(); }
           this.escaped = p.escaped;
           continue;
         }
@@ -345,8 +352,18 @@ export class Game {
       case 'revived':
         if (ev.pid === this.myId) { this.downed = false; this.pushMsg('Biri seni sarstı. Ayağa kalktın.', 'info', 4); }
         break;
-      case 'respawn':
-        if (ev.pid === this.myId) { this.pos.set(ev.x, 0, ev.z); this.downed = false; this.js = null; this.jsMonster.group.visible = false; this.leaveHide(); this.sanity = Math.max(this.sanity, 50); this.pushMsg('Kendine geldin. O uzaklaşmış... şimdilik.', 'radio', 5); }
+      case 'died':
+        if (ev.pid === this.myId) { this.dead = true; a.death(); this.vib([200, 100, 400]); this.pushMsg('Öldün. Arkadaşlarını izliyorsun — onlar kaçarsa gece biter.', 'warn', 8); }
+        else { const p = this.snapPlayers.get(ev.pid); if (p) a.distantScream(p.x, p.z); }
+        break;
+      case 'escaped':
+        if (ev.pid === this.myId) { this.escaped = true; a.outdoor(); this.pushMsg('Dışarıdasın! Soğuk hava... Diğerlerini bekle.', 'info', 7); }
+        break;
+      case 'vent':
+        if (ev.pid === this.myId && !this.vent) { this.vent = { t: 0, to: { x: ev.x, z: ev.z, yaw: ev.yaw }, done: false }; this.flOn = false; a.ventCrawl(); }
+        break;
+      case 'gate':
+        a.chainCut(ev.x, ev.z); a.gateMotor(ev.x, ev.z, GATE_TIME); this.shake = 0.5; a.stinger(0.6);
         break;
       case 'sound':
         if (ev.s === 'door') a.creak(ev.x, ev.z);
@@ -361,6 +378,8 @@ export class Game {
           const l = this.items.find((i) => i.kind === 'locker' && Math.hypot(i.x - ev.x, i.z - ev.z) < 0.2);
           if (l) this.lockerAnim.set(l.id, performance.now() + 700);
         } else if (ev.s === 'open') a.drawer(ev.x, ev.z, false);
+        else if (ev.s === 'vent') a.vent(ev.x, ev.z);
+        else if (ev.s === 'chain') a.chains(ev.x, ev.z);
         break;
       case 'mimic': {
         const d = Math.hypot(ev.x - this.pos.x, ev.z - this.pos.z);
@@ -430,11 +449,12 @@ export class Game {
     if (this.noteOpen || this.fileText) { if (a === 'interact' || a === 'journal') { this.noteOpen = null; this.fileText = null; } return; }
     this.held.add(a);
     if (a === 'journal') { this.journal = !this.journal; return; }
-    if (this.downed || this.js || this.escaped) return;
+    if (this.downed || this.dead || this.js || this.vent) return;
+    if (this.escaped && a !== 'flash' && a !== 'crouch') return;
     switch (a) {
       case 'flash':
         if (this.hiddenIn) return;
-        if (!this.world.flashlights[this.myId]) { this.pushMsg('Fenerin yok — komodinleri ara.', 'info', 3); break; }
+        if (!this.world.flashlights[this.myId]) { this.pushMsg('Fenerin yok — koğuştaki masadan al.', 'info', 3); break; }
         if (this.battery <= 0) { this.audio.click(); break; }
         this.flOn = !this.flOn; this.audio.click(); break;
       case 'interact': this.tryInteract(); break;
@@ -555,7 +575,7 @@ export class Game {
     for (let iter = 0; iter < 2; iter++) {
       const { cx, cz } = toCell(this.pos.x, this.pos.z);
       for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
-        if (!isSolid(x, z, doors)) continue;
+        if (!isSolid(x, z, doors) && !(this.escaped && cellAt(x, z) !== 'X')) continue;
         this.pushOut(x * CELL, x * CELL + CELL, z * CELL, z * CELL + CELL);
       }
       for (const b of this.level.colliders) {
@@ -582,26 +602,31 @@ export class Game {
     const it = (k: string) => this.items.find((i) => i.kind === k)!;
     const T = (i: Interactable, label: string) => ({ x: i.x, y: i.y + 0.4, z: i.z, label });
     if (w.ended) return { title: '', hint: '', target: null };
+    if (this.dead) return { title: 'Öldün', hint: 'Arkadaşlarını izliyorsun. Onlar kaçarsa gece biter.', target: null };
+    if (this.escaped) return { title: 'Kaçtın!', hint: 'Avludasın. Diğerlerini bekle — içeride ayakta kimse kalmayınca gece biter.', target: null };
     if (w.stage === 1) {
-      if (!w.flashlights[this.myId]) return { title: 'El fenerini bul', hint: 'Zifiri karanlık. Yatakların yanındaki komodinlerin çekmecelerini ara (E basılı).', target: null };
+      if (!w.flashlights[this.myId]) return { title: 'El fenerini al', hint: 'Koğuşun ortasındaki masada fenerler var. Herkese yetecek kadar.', target: T(it('fltable'), 'FENER') };
       if (!w.fileRead) return { title: 'Koğuştan çıkış yolu ara', hint: 'Duvardaki panoda bir dosya var... ve kapının yanında acil şalter olmalı.', target: null };
       return { title: 'Acil şalteri indir', hint: 'Koğuş kapısının yanındaki kırmızı şeritli kutu.', target: null };
     }
     if (w.stage === 2) {
       if (w.fuses >= 3) return { title: 'Sigortaları kutuya tak', hint: 'Alt koridordaki sarı şeritli sigorta kutusu — kazan dairesi kapısının yanında.', target: T(it('fusebox'), 'SİGORTA KUTUSU') };
-      return { title: `Asansör sigortalarını bul (${w.fuses}/3)`, hint: 'Odaları ara: çekmeceler, sandıklar, dosya dolapları. Odada süre dolarsa O gelir. Benzin bidonu ve kurusıkı da işine yarar.', target: null };
+      return { title: `Sigortaları bul (${w.fuses}/3)`, hint: 'Batı kanadındaki odaları ara: çekmeceler, sandıklar, dosya dolapları. Odada süre dolarsa O gelir.', target: null };
     }
     if (w.stage === 3) {
       if (w.fuelPoured < 2) {
         if (w.fuel > 0) return { title: `Benzini jeneratöre dök (${w.fuelPoured}/2)`, hint: 'Kazan dairesinin ortasındaki jeneratör.', target: T(it('generator'), 'JENERATÖR') };
-        return { title: `Benzin bidonu bul (${w.fuelPoured}/2 dökülü)`, hint: 'Bir bidon kazan dairesinin sandık ya da dolaplarında olmalı. Diğeri hastanenin bir odasında...', target: null };
+        return { title: `Benzin bidonu bul (${w.fuelPoured}/2 dökülü)`, hint: 'Bir bidon kazan dairesinin sandık ya da dolaplarında. Diğeri batı kanadındaki bir odada...', target: null };
       }
-      if (!w.generator) return { title: 'Jeneratörü çalıştır', hint: 'Basılı tut. Çok gürültülü — O hemen gelir. Hazır ol.', target: T(it('generator'), 'JENERATÖR') };
-      const el = it('elevator');
-      if (!w.elevatorCalled) return { title: 'Asansörü çağır', hint: 'Asansör kapısının yanındaki panel.', target: T(el, 'PANEL') };
-      const c = cellCenter(14, 23);
-      if (!w.doors['3']) return { title: `Asansörü bekle (${Math.ceil(Math.max(0, w.elevatorArrive - w.time))} sn)`, hint: 'O sizi avlıyor. Saklan, kaç, kurusıkıyı kullan.', target: { x: el.x, y: 1.4, z: el.z, label: 'ASANSÖR' } };
-      return { title: 'ASANSÖRE BİN!', hint: 'Kimseyi bırakma. Herkes binerse kapı hemen kapanır.', target: { x: c.x, y: 1.2, z: c.z, label: 'ASANSÖR' } };
+      return { title: 'Jeneratörü çalıştır', hint: 'Basılı tut. Çok gürültülü — O hemen gelir. Doğu kanadının kapıları açılacak.', target: T(it('generator'), 'JENERATÖR') };
+    }
+    if (w.stage === 4) {
+      const g = it('gate');
+      if (!w.chainCut && w.cutter <= 0) return { title: 'Zincir makasını bul', hint: 'Doğu kanadı: Röntgen, Çamaşırhane, Şapel ya da Müdüriyet. Havalandırmalar odaları birbirine bağlar.', target: null };
+      if (!w.chainCut) return { title: 'Ana kapının zincirini kes', hint: 'Giriş holündeki kapı motoru. Basılı tut — bütün bina duyar!', target: T(g, 'ANA KAPI') };
+      const c = cellCenter(44, 19);
+      if (!w.doors['5']) return { title: `Kapı açılıyor... (${Math.ceil(Math.max(0, w.gateOpenAt - w.time))} sn)`, hint: 'O sizi avlıyor. Saklan, kaç, kurusıkıyı kullan. Düşeni kaldır.', target: { x: g.x, y: 1.4, z: g.z, label: 'ANA KAPI' } };
+      return { title: 'AVLUYA KOŞ!', hint: 'Ana kapıdan dışarı çık. Yerdekileri kaldırmadan gitme.', target: { x: c.x, y: 1.2, z: c.z, label: 'ÇIKIŞ' } };
     }
     return { title: '', hint: '', target: null };
   }
@@ -616,32 +641,38 @@ export class Game {
     const T = (text: string) => o.push({ text, done: false, tip: true });
     H('I. UYANIŞ — Karantina Koğuşu', w.stage > 1);
     if (w.stage === 1) {
-      S('Yatakların yanındaki komodinlerin çekmecelerini ara (E basılı tut)', !!w.flashlights[this.myId]);
-      S('Bulduğun feneri aç (F)', this.flOn || w.breaker);
+      S('Koğuşun ortasındaki masadan el fenerini al (E)', !!w.flashlights[this.myId]);
+      S('Feneri aç (F)', this.flOn || w.breaker);
       S('Duvardaki panodaki hasta dosyasını oku', w.fileRead);
       S('Koğuş kapısının yanındaki acil şalteri indir (E)', w.breaker);
       T('Karanlıkta aklın azalır — fenerini açık tut.');
     }
-    H('II. SİGORTALAR — Hastane odaları', w.stage > 2);
+    H('II. SİGORTALAR — Batı kanadı', w.stage > 2);
     if (w.stage === 2) {
       S('Odalara gir: çekmeceleri, masaları, sandıkları ve dosya dolaplarını ara (E basılı)', w.fuses >= 3);
-      S(`Asansör sigortalarını topla (${w.fuses}/3)`, w.fuses >= 3);
+      S(`Sigortaları topla (${w.fuses}/3)`, w.fuses >= 3);
       S('Sigortaları alt koridordaki sarı şeritli sigorta kutusuna tak (E)', w.fusesInstalled);
       S(`İleride lazım: benzin bidonu (${w.fuel}/2)`, w.fuel >= 2);
       S('Güvenlik odasındaki kurusıkıyı bul', !!w.gunOwner);
       T('Odada süre işler — süre dolmadan çık, yoksa O gelir.');
+      T('Duvarlardaki havalandırma ızgaralarından başka odaya sürünebilirsin.');
       T(coop ? 'O yaklaşırsa metal dolaba saklan — her odada herkese yetecek dolap var. BOŞLUK ile nefesini tut.' : 'O yaklaşırsa metal dolaba saklan, BOŞLUK ile nefesini tut.');
-      T('Notları oku — hikâyenin parçaları onlarda.');
     }
-    H('III. JENERATÖR & KAÇIŞ — Kazan Dairesi', !!w.ended && w.ended.reason === 'escape');
+    H('III. JENERATÖR — Kazan Dairesi', w.stage > 3);
     if (w.stage === 3) {
-      S(`Benzin bidonlarını bul — biri kazan dairesindeki sandık/dolaplarda (${w.fuel + w.fuelPoured}/2)`, w.fuel + w.fuelPoured >= 2);
+      S(`Benzin bidonlarını bul — biri kazan dairesinde (${w.fuel + w.fuelPoured}/2)`, w.fuel + w.fuelPoured >= 2);
       S(`Benzini jeneratöre dök (${w.fuelPoured}/2)`, w.fuelPoured >= 2);
       S('Jeneratörü çalıştır (E basılı — çok gürültülü!)', w.generator);
-      S('Asansör kapısının yanındaki panelden asansörü çağır (E)', w.elevatorCalled);
-      S('30 saniye hayatta kal', !!w.doors['3']);
-      S(coop ? 'Herkesle birlikte asansöre bin — kimseyi bırakma' : 'Asansöre bin', !!w.ended);
-      T('Kurusıkı Nöbetçi\'yi 18 saniye bayıltır. Iskalarsan O sana gelir.');
+      T('Jeneratör doğu kanadının kapılarını açar.');
+    }
+    H('IV. KAÇIŞ — Doğu kanadı & Ana kapı', !!w.ended && w.ended.reason === 'escape');
+    if (w.stage === 4) {
+      S('Doğu kanadındaki odalarda zincir makasını bul', w.cutter > 0 || w.chainCut);
+      S('Giriş holündeki ana kapının zincirini kes (E basılı)', w.chainCut);
+      S(`Kapı motoru açılana kadar hayatta kal (${GATE_TIME} sn)`, !!w.doors['5']);
+      S(coop ? 'Avluya çık — yerdekileri kaldırmadan gitme' : 'Avluya çık', this.escaped);
+      T('Yerde kalan 30 saniye içinde kaldırılmazsa ölür. Ayakta kimse kalmazsa gece baştan başlar.');
+      T('Kurusıkı Nöbetçi\'yi 15 saniye yere serer. Iskalarsan O sana gelir.');
     }
     return o;
   }
@@ -709,12 +740,8 @@ export class Game {
       if (f.monster.speed > 0.3) { this.mStepAcc += f.monster.speed * dt; if (this.mStepAcc > 1.1) { this.mStepAcc = 0; a.monsterStep(f.monster.x, f.monster.z, 1); } }
     } else { mg.visible = false; a.setMonster(0, 0, 0, false); }
     this.flash.intensity = 0; this.hands.group.visible = false; this.gun.visible = false;
-    if (f.door3 !== null) {
-      const d3 = this.level.doors['3'];
-      d3?.mesh.children.forEach((c) => { if (c.name === 'L') c.position.x = -CELL / 4 - f.door3! * CELL / 2; if (c.name === 'R') c.position.x = CELL / 4 + f.door3! * CELL / 2; });
-      this.doorOpen['3'] = f.door3;
-    }
-    if (this.endingCine) for (const r of this.remote.values()) r.m.group.visible = false;
+    if (this.endingCine && f.shot.hidePlayers) for (const r of this.remote.values()) r.m.group.visible = false;
+    if (this.endingCine) for (const [id, r] of this.remote) { const p = this.snapPlayers.get(id); if (!f.shot.hidePlayers) r.m.group.visible = !!p && !p.escaped; r.m.update(dt, false, false, false, !!p && (p.downed || p.dead), 0); r.m.flash.intensity = 0; }
     this.fx.set('uBlack', f.black); this.fx.set('uLids', f.lids); this.fx.set('uGlitch', f.glitch);
     this.fx.flashColor(1, 0.25, 0.15); this.fx.set('uFlash', f.flash);
     this.fx.set('uTime', t); this.fx.set('uFear', f.monster ? 0.6 : 0.15); this.fx.set('uDown', 0);
@@ -738,6 +765,7 @@ export class Game {
     }
     if (this.cine) { this.updateCinematic(dt, t); return; }
     if (this.endingDone) {
+      if (this.world.ended?.reason === 'wipe' && this.role !== 'client') { this.restartTimer += dt; if (this.restartTimer > 1.0) { this.restart(); return; } }
       this.fx.set('uTime', t); this.updateDust(dt);
       this.hudTimer -= dt; if (this.hudTimer <= 0) { this.hudTimer = 0.2; this.emitHud(null, 0); }
       return;
@@ -750,9 +778,9 @@ export class Game {
     const now = performance.now();
 
     let moving = false, running = false;
-    const canMove = !this.downed && !this.js && !this.escaped && !w.ended && !this.fileText && !this.noteOpen && !this.hiddenIn;
+    const canMove = !this.downed && !this.dead && !this.js && !this.vent && !w.ended && !this.fileText && !this.noteOpen && !this.hiddenIn;
     // yakalanınca: Devour gibi yerde sürün (etkileşim yok, yavaş)
-    const crawling = this.downed && !this.js && !this.escaped && !w.ended;
+    const crawling = this.downed && !this.dead && !this.js && !this.escaped && !w.ended;
     this.charging = canMove && hasFl && this.held.has('charge');
     if (canMove || crawling) {
       let f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - this.move.y;
@@ -774,8 +802,8 @@ export class Game {
       this.vel.y += (mz * speed * (moving ? 1 : 0) - this.vel.y) * k;
     } else this.vel.multiplyScalar(0.7);
     const ox = this.pos.x, oz = this.pos.z;
-    if (!this.hiddenIn) { this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; this.collide(); }
-    else { this.pos.x = this.hiddenIn.x; this.pos.z = this.hiddenIn.z; }
+    if (!this.hiddenIn && !this.dead && !this.vent) { this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; this.collide(); }
+    else if (this.hiddenIn) { this.pos.x = this.hiddenIn.x; this.pos.z = this.hiddenIn.z; }
     this.tMoved += Math.hypot(this.pos.x - ox, this.pos.z - oz);
 
     if (running) { this.stamina -= (15 / ch.staminaMul) * dt; if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; a.gasp(); } }
@@ -831,6 +859,8 @@ export class Game {
     // kamera
     const jsLight = this.camera.getObjectByName('jsLight') as THREE.PointLight;
     if (this.js) this.updateJumpscare(dt, t);
+    else if (this.vent) this.updateVent(dt);
+    else if (this.dead) this.updateSpectate(dt, t);
     else {
       jsLight.intensity = 0; this.jsMonster.group.visible = false;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', this.sanity < 25 && Math.random() < 0.03 ? 0.4 : 0); this.fx.set('uBlack', 0);
@@ -876,12 +906,12 @@ export class Game {
     const nearK = Math.max(0.16, Math.min(1, (wallD / 3.4) ** 1.3));
     this.flash.intensity = this.flOn ? 30 * flick * batK * nearK : 0;
     this.flash.distance = 30 * batK;
-    this.hands.group.visible = hasFl && !this.downed && !this.js && !this.hiddenIn;
+    this.hands.group.visible = hasFl && !this.downed && !this.dead && !this.js && !this.hiddenIn && !this.vent;
     const hb2 = Math.sin(t * 1.4) * 0.004;
     this.hands.group.position.set(0.2 + Math.cos(this.bob) * 0.009 - this.swayX * 0.08, -0.2 + Math.sin(this.bob * 2) * 0.011 + this.swayY * 0.06 + hb2 - (this.charging ? 0.05 : 0) - this.stepDip * 0.6, -0.38);
     this.hands.group.rotation.set(-this.swayY * 0.35, this.swayX * 0.45, this.charging ? Math.sin(t * 25) * 0.08 : -this.lean * 2);
     this.hands.lens.color.setScalar(this.flOn ? flick : 0.08);
-    this.gun.visible = w.gunOwner === this.myId && !this.downed && !this.js && !this.hiddenIn;
+    this.gun.visible = w.gunOwner === this.myId && !this.downed && !this.dead && !this.js && !this.hiddenIn && !this.vent;
     this.gunAnim = Math.max(0, this.gunAnim - dt * 4);
     this.gun.position.set(-0.2 - this.swayX * 0.08, -0.22 + this.gunAnim * 0.05 + this.swayY * 0.06 + hb2, -0.4 + this.gunAnim * 0.08);
     this.gun.rotation.x = this.gunAnim * 0.5;
@@ -896,7 +926,7 @@ export class Game {
       let dy = r.tyaw - g.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
       g.rotation.y += dy * k;
       g.visible = (!p.escaped || !!w.ended) && !w.hidden[p.id];
-      r.m.update(dt, p.moving, p.run, p.crouch, p.downed, p.pitch);
+      r.m.update(dt, p.moving && !p.dead, p.run, p.crouch, p.downed || p.dead, p.pitch);
       r.m.flash.intensity = p.fl && !p.downed ? 45 : 0;
       (r.m.flashLens.material as THREE.MeshBasicMaterial).color.setScalar(p.fl ? 1 : 0.1);
       const moved = Math.hypot(g.position.x - r.lx, g.position.z - r.lz);
@@ -937,12 +967,12 @@ export class Game {
     this.updateSanity(dt, t, mdist, los, agitated);
 
     // kapılar, kaplar, dolaplar
-    for (const id of ['1', '2', '3'] as const) {
+    for (const id of ['1', '2', '4', '5'] as const) {
       const d = this.level.doors[id]; if (!d) continue;
-      this.doorOpen[id] += ((w.doors[id] ? 1 : 0) - this.doorOpen[id]) * Math.min(1, dt * 1.5);
+      this.doorOpen[id] += ((w.doors[id] ? 1 : 0) - this.doorOpen[id]) * Math.min(1, dt * (id === '5' ? 0.5 : 1.5));
       const o = this.doorOpen[id];
-      if (id === '3') d.mesh.children.forEach((c) => { if (c.name === 'L') c.position.x = -CELL / 4 - o * CELL / 2; if (c.name === 'R') c.position.x = CELL / 4 + o * CELL / 2; });
-      else { const p = d.mesh.getObjectByName('P'); if (p) p.position.y = WALL_H / 2 + o * (WALL_H - 0.25); }
+      const p = d.mesh.getObjectByName('P'); if (p) p.position.y = WALL_H / 2 + o * (WALL_H - 0.25);
+      if (id === '5') { const ch = d.mesh.getObjectByName('chain'); if (ch) ch.visible = !w.chainCut; }
     }
     for (const [id, c] of this.level.containers) {
       const target = w.opened[id] !== undefined ? 1 : 0;
@@ -963,9 +993,16 @@ export class Game {
     const genIt = this.items.find((i) => i.kind === 'generator');
     const genG = genIt && this.level.root.getObjectByName(genIt.id);
     if (genG && genIt) { const panel = genG.getObjectByName('panel') as THREE.Mesh; (panel.material as THREE.MeshStandardMaterial).emissiveIntensity = w.generator ? 2 : 0.15; genG.position.x = genIt.x + (w.generator ? Math.sin(t * 60) * 0.004 : 0); }
-    const elIt = this.items.find((i) => i.kind === 'elevator');
-    const elG = elIt && this.level.root.getObjectByName(elIt.id);
-    if (elG) { const b = elG.getObjectByName('btn') as THREE.Mesh; (b.material as THREE.MeshStandardMaterial).emissiveIntensity = w.elevatorCalled ? 2 + Math.sin(t * 8) : w.generator ? 0.8 : 0.05; }
+    const gateIt = this.items.find((i) => i.kind === 'gate');
+    const gateG = gateIt && this.level.root.getObjectByName(gateIt.id);
+    if (gateG) {
+      const ch = gateG.getObjectByName('chain'); if (ch) ch.visible = !w.chainCut;
+      const lamp = gateG.getObjectByName('lamp') as THREE.Mesh | undefined;
+      if (lamp) { const m = lamp.material as THREE.MeshStandardMaterial; const c = w.doors['5'] ? '#30ff40' : w.chainCut ? (Math.sin(t * 10) > 0 ? '#ffb020' : '#402000') : w.generator ? '#ff2010' : '#300800'; m.emissive.set(c); }
+    }
+    const tbIt = this.items.find((i) => i.kind === 'fltable');
+    const tbG = tbIt && this.level.root.getObjectByName(tbIt.id);
+    if (tbG) { const taken = this.lobby.filter((p) => !p.bot && w.flashlights[p.id]).length; for (let i = 0; i < 4; i++) { const f = tbG.getObjectByName(`fl${i}`); if (f) f.visible = i >= taken; } }
     const pulse = 0.5 + Math.sin(t * 3) * 0.3;
     this.level.glowMats.forEach((m) => (m.emissiveIntensity = pulse));
 
@@ -1000,7 +1037,7 @@ export class Game {
 
     this.fx.set('uTime', t);
     this.fx.set('uFear', Math.min(1, this.fear + Math.max(0, 50 - this.sanity) / 80));
-    this.fx.set('uDown', this.downed && !this.js ? 0.55 : 0);
+    this.fx.set('uDown', this.dead ? 0.35 : this.downed && !this.js ? 0.55 + Math.min(0.4, (now - this.downedAt) / 1000 / BLEED_OUT * 0.4) : 0);
 
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) { this.hudTimer = this.touch ? 0.1 : 0.066; this.emitHud(tgt?.text ?? null, danger, obj); }
@@ -1101,7 +1138,10 @@ export class Game {
     p.needsUpdate = true;
   }
 
-  /** Çok aşamalı jumpscare: atılma → yarılan yüz → karanlık/sessizlik → ikinci atak + kan → düşüş */
+  /**
+   * Jumpscare: kamera zorla ona döner → sessizlikte karanlık → yüzüne atılır, seni tutup sarsar
+   * → bir anlık karanlık → çok yakından ikinci atak + beyaz flaş → yere fırlatılırsın.
+   */
   private updateJumpscare(dt: number, t: number) {
     const js = this.js!;
     const prev = js.t;
@@ -1110,9 +1150,9 @@ export class Game {
     const jsLight = this.camera.getObjectByName('jsLight') as THREE.PointLight;
     const a = this.audio;
     const crossed = (x: number) => prev < x && js.t >= x;
+    const R = Math.random;
 
     if (js.fake) {
-      // halüsinasyon: kısa, hasarsız
       jm.group.visible = js.t < 0.3;
       jm.group.position.set(0, -2.26, -1.6);
       jm.update(t, dt, 0, true, true);
@@ -1120,62 +1160,127 @@ export class Game {
       if (js.t > 0.35) { this.js = null; jm.group.visible = false; this.fx.set('uGlitch', 0); jsLight.intensity = 0; }
       return;
     }
-
-    let camRoll = (Math.random() - 0.5) * 0.2, eyeY = this.eye, shake = 0.2, fov = 72;
-    if (js.t < 1.3) {
-      // A+B: yüzüne atılır, yüz gittikçe yarılır
-      const k = Math.min(1, js.t / 0.1);
+    // canavarın yönüne zorla dön
+    if (js.t < 0.2) {
+      const tgt = Math.atan2(-(this.monsterNet.x - this.pos.x), -(this.monsterNet.z - this.pos.z));
+      let d = tgt - this.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
+      this.yaw += d * Math.min(1, dt * 22);
+    }
+    let camRoll = 0, eyeY = this.eye, shake = 0.2, fov = 72, pitch = 0;
+    if (js.t < 0.22) {
+      // 0) hırıltı + karanlık — "arkanda"
+      if (crossed(0)) { a.duck(0.18); }
+      if (js.t > 0.05 && prev <= 0.05) a.snarl();
+      jm.group.visible = false;
+      this.fx.set('uBlack', 0.92); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0.15);
+      jsLight.intensity = 0; shake = 0.05; fov = 64;
+    } else if (js.t < 1.25) {
+      // 1) yüzüne atılır, seni yakalayıp sarsar
+      if (crossed(0.22)) { a.scream(); this.shake = 0.6; this.vib([120, 30, 200]); }
+      const k = Math.min(1, (js.t - 0.22) / 0.09);
+      const grab = Math.max(0, (js.t - 0.6) / 0.65);
       jm.group.visible = true;
-      jm.group.position.set((Math.random() - 0.5) * 0.06, -2.26 + Math.sin(js.t * 45) * 0.03, -2.2 + k * 0.5 + js.t * 0.1);
-      jm.group.rotation.set(0, 0, (Math.random() - 0.5) * 0.2);
+      jm.group.position.set((R() - 0.5) * 0.08, -2.3 + Math.sin(js.t * 50) * 0.035 + grab * 0.12, -2.3 + k * 0.75 + grab * 0.35);
+      jm.group.rotation.set(0, (R() - 0.5) * 0.08, (R() - 0.5) * 0.3);
       jm.update(t, dt, 0, true, true);
-      shake = 0.24; fov = 72 - Math.min(1, js.t / 0.5) * 22;
-      const strobeOn = Math.floor(js.t * 18) % 2 === 0;
-      this.fx.flashColor(0.9, 0.04, 0.02);
-      this.fx.set('uFlash', strobeOn ? 0.28 : 0);
-      this.fx.set('uBlack', strobeOn ? 0 : 0.55);
-      this.fx.set('uGlitch', js.t < 0.12 ? 1 : 0.25 + (Math.random() < 0.12 ? 0.6 : 0));
-      jsLight.intensity = Math.random() < 0.65 ? 3 : 0.3;
-    } else if (js.t < 1.75) {
-      // C: ani karanlık ve sessizlik
-      if (crossed(1.3)) a.duck(0.45);
-      if (crossed(1.5)) a.heartbeat(0.7);
+      shake = 0.28 + grab * 0.25; fov = 70 - Math.min(1, (js.t - 0.22) / 0.4) * 30;
+      eyeY = this.eye + grab * 0.22;                 // seni yerden kaldırır
+      pitch = grab * 0.12 + Math.sin(js.t * 31) * 0.05 * grab;
+      const strobe = Math.floor(js.t * 20) % 2 === 0;
+      this.fx.flashColor(0.95, 0.05, 0.03);
+      this.fx.set('uFlash', strobe ? 0.3 : 0.05);
+      this.fx.set('uBlack', strobe ? 0 : 0.45);
+      this.fx.set('uGlitch', js.t < 0.32 ? 1 : 0.25 + (R() < 0.18 ? 0.7 : 0));
+      jsLight.intensity = R() < 0.7 ? 3.5 : 0.4;
+    } else if (js.t < 1.6) {
+      // 2) ani sessizlik ve karanlık (sadece kalp)
+      if (crossed(1.25)) a.duck(0.36);
+      if (crossed(1.38)) a.heartbeat(0.8);
       jm.group.visible = false;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 1);
-      jsLight.intensity = 0; shake = 0.02; fov = 50;
-    } else if (js.t < 2.4) {
-      // D: daha yakından ikinci atak, kan
-      if (crossed(1.75)) { a.secondShriek(); this.shake = 0.8; }
-      const k = Math.min(1, (js.t - 1.75) / 0.08);
+      jsLight.intensity = 0; shake = 0.015; fov = 46; eyeY = this.eye + 0.2;
+    } else if (js.t < 2.35) {
+      // 3) burnunun dibinde ikinci atak, beyaz flaş, yere fırlatılma
+      if (crossed(1.6)) { a.secondShriek(); this.shake = 1; this.vib([60, 20, 300, 40, 500]); }
+      const k = Math.min(1, (js.t - 1.6) / 0.06);
       jm.group.visible = true;
-      jm.group.position.set((Math.random() - 0.5) * 0.08, -2.22, -1.85 + k * 0.4);
-      jm.group.rotation.set(0, 0, 0.55 + (Math.random() - 0.5) * 0.15);
+      jm.group.position.set((R() - 0.5) * 0.1, -2.18, -1.75 + k * 0.5);
+      jm.group.rotation.set(0.1, 0, 0.6 + (R() - 0.5) * 0.2);
       jm.update(t, dt, 0, true, true);
-      shake = 0.32; fov = 44;
+      shake = 0.38; fov = 40;
       this.fx.flashColor(1, 1, 1);
-      this.fx.set('uFlash', js.t < 1.82 ? 0.85 : 0);
-      this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.5 + Math.random() * 0.4);
-      jsLight.intensity = 3;
-      // kamera yere düşer
-      const f = Math.min(1, (js.t - 1.95) / 0.45);
-      if (f > 0) { camRoll = 1.25 * f; eyeY = this.eye - (this.eye - 0.3) * f; jm.group.position.y -= f * 0.9; }
+      this.fx.set('uFlash', js.t < 1.68 ? 0.95 : js.t < 1.75 ? 0.3 : 0);
+      this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.55 + R() * 0.4);
+      jsLight.intensity = 3.5;
+      const f = Math.min(1, (js.t - 1.9) / 0.4);
+      if (f > 0) { camRoll = 1.3 * f; eyeY = this.eye + 0.2 - (this.eye + 0.2 - 0.3) * f; jm.group.position.y -= f * 0.9; pitch = -0.3 * f; }
     } else {
-      // E: yerde, kararma
+      // 4) yerde — kararma, kulak uğultusu yok; sadece nefes
       jm.group.visible = false;
-      camRoll = 1.25; eyeY = 0.3; shake = 0.03; fov = 50;
-      this.fx.set('uFlash', 0); this.fx.set('uGlitch', Math.random() < 0.06 ? 0.4 : 0);
-      this.fx.set('uBlack', Math.min(1, (js.t - 2.4) / 0.9));
+      camRoll = 1.3; eyeY = 0.3; shake = 0.03; fov = 50;
+      this.fx.set('uFlash', 0); this.fx.set('uGlitch', R() < 0.06 ? 0.4 : 0);
+      this.fx.set('uBlack', Math.min(0.85, (js.t - 2.35) / 0.9));
       jsLight.intensity = 0;
     }
-    this.camera.position.set(this.pos.x + (Math.random() - 0.5) * shake, eyeY + (Math.random() - 0.5) * shake, this.pos.z);
-    this.camera.rotation.set(this.pitch * 0.2 + (Math.random() - 0.5) * 0.05 * shake * 4, this.yaw + (Math.random() - 0.5) * 0.05, camRoll, 'YXZ');
+    this.camera.position.set(this.pos.x + (R() - 0.5) * shake, eyeY + (R() - 0.5) * shake, this.pos.z);
+    this.camera.rotation.set(pitch + (R() - 0.5) * 0.05 * shake * 4, this.yaw + (R() - 0.5) * 0.05 * shake * 2, camRoll + (R() - 0.5) * shake * 0.3, 'YXZ');
     this.camera.fov = fov; this.camera.updateProjectionMatrix();
-    this.flash.intensity = js.t < 1.3 && Math.random() < 0.5 ? 30 : 0;
-    if (js.t > 3.4) {
+    this.flash.intensity = js.t > 0.22 && js.t < 1.25 && R() < 0.5 ? 30 : 0;
+    if (js.t > 3.2) {
       this.js = null; jm.group.visible = false; this.pitch = 0;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 0); jsLight.intensity = 0;
     }
   }
+
+  /** Havalandırma: eğil, karanlıkta sürün, öbür uçtan çık */
+  private updateVent(dt: number) {
+    const v = this.vent!;
+    v.t += dt;
+    const DUR = 2.3;
+    if (v.t < 0.45) {
+      const k = v.t / 0.45;
+      this.eye += (0.45 - this.eye) * Math.min(1, dt * 8);
+      this.fx.set('uBlack', k * 0.95);
+    } else if (v.t < 1.85) {
+      this.fx.set('uBlack', 0.95 + Math.sin(v.t * 9) * 0.03);
+      this.eye = 0.4;
+      if (!v.done) { v.done = true; this.pos.set(v.to.x, 0, v.to.z); this.yaw = v.to.yaw; this.camYaw = v.to.yaw; this.pitch = -0.1; this.vel.set(0, 0); }
+    } else {
+      const k = Math.min(1, (v.t - 1.85) / (DUR - 1.85));
+      this.fx.set('uBlack', 0.95 * (1 - k));
+      this.eye += (EYE - this.eye) * Math.min(1, dt * 5);
+    }
+    this.camera.position.set(this.pos.x + Math.sin(v.t * 7) * 0.03, this.eye, this.pos.z);
+    this.camera.rotation.set(this.pitch, this.yaw, Math.sin(v.t * 5) * 0.05, 'YXZ');
+    if (v.t >= DUR) { this.vent = null; this.fx.set('uBlack', 0); }
+  }
+
+  /** Ölüyken: ayakta kalan bir arkadaşı omzunun üstünden izle */
+  private updateSpectate(dt: number, t: number) {
+    const alive = [...this.snapPlayers.values()].filter((p) => p.id !== this.myId && !p.dead && !p.escaped);
+    const tgt = alive.length ? alive[this.specIdx % alive.length] : null;
+    let tx = this.pos.x, tz = this.pos.z, tyaw = this.yaw;
+    if (tgt) { const r = this.remote.get(tgt.id); tx = r ? r.m.group.position.x : tgt.x; tz = r ? r.m.group.position.z : tgt.z; tyaw = tgt.yaw; }
+    // arkadan, duvara girmeyecek kadar uzakta
+    let dist = 2.6;
+    for (let d = 0.4; d <= 2.6; d += 0.2) { const c = toCell(tx + Math.sin(tyaw) * d, tz + Math.cos(tyaw) * d); if (isSolid(c.cx, c.cz, this.world.doors)) { dist = Math.max(0.4, d - 0.35); break; } }
+    const want = new THREE.Vector3(tx + Math.sin(tyaw) * dist, tgt ? 1.95 : 2.4, tz + Math.cos(tyaw) * dist);
+    if (this.specPos.lengthSq() === 0) this.specPos.copy(want);
+    this.specPos.lerp(want, Math.min(1, dt * 4));
+    this.camera.position.copy(this.specPos);
+    this.camera.lookAt(tx, tgt ? 1.35 : 0.2, tz);
+    this.camera.fov += (70 - this.camera.fov) * Math.min(1, dt * 3); this.camera.updateProjectionMatrix();
+    void t;
+  }
+
+  /** Yeni gece: herkesle birlikte baştan başla (oda sahibi / tek kişilik) */
+  restart() {
+    if (this.role === 'client') return;
+    this.keepNet = true;
+    (this.net as HostNet | null)?.broadcast({ t: 'restart' });
+    this.onRestart();
+  }
+  get canRestart() { return this.role !== 'client'; }
 
   private updateLights(dt: number, t: number, mpos: THREE.Vector3, monsterActive: number) {
     const fixtures = this.level.fixtures;
@@ -1257,7 +1362,7 @@ export class Game {
       cine: this.cineHud,
       messages: inCine ? [] : [...this.messages],
       subtitle: inCine ? null : this.subtitle,
-      downed: this.downed && !this.js && !w.ended ? { bleed: Math.max(0, 20 - (now - this.downedAt) / 1000), wipe: !!w.wipeAt } : null,
+      downed: this.downed && !this.dead && !this.js && !w.ended ? { bleed: Math.max(0, BLEED_OUT - (now - this.downedAt) / 1000), max: BLEED_OUT } : null,
       jumpscare: !!this.js && !this.js.fake,
       jsBlood: !!this.js && !this.js.fake && this.js.t > 1.78,
       file: this.fileText,
@@ -1266,23 +1371,26 @@ export class Game {
       ended: w.ended && this.mode === 'play' ? {
         escaped: w.ended.escaped.includes(this.myId), reason: w.ended.reason,
         escapedNames: w.ended.escaped.map(nameOf), leftNames: w.ended.left.map(nameOf), all: w.ended.left.length === 0 && w.ended.escaped.length > 0,
+        time: w.ended.time, notes: w.notes.length, canRestart: this.role !== 'client', restarting: w.ended.reason === 'wipe',
       } : null,
-      breaths: w.breaths,
-      elevator: w.elevatorCalled ? (w.doors['3'] ? -(Math.max(0, w.elevatorClose - w.time)) : Math.max(0, w.elevatorArrive - w.time)) : null,
+      dead: this.dead && !w.ended,
+      escapedWait: this.escaped && !w.ended,
+      gate: w.chainCut && !w.doors['5'] ? Math.max(0, w.gateOpenAt - w.time) : null,
+      spectate: this.dead && !w.ended ? ([...this.snapPlayers.values()].filter((p) => p.id !== this.myId && !p.dead && !p.escaped)[0]?.name ?? null) : null,
       locked: this.locked || inCine,
       talking: this.talking,
       voice: !!this.voice?.stream,
-      players: [...this.snapPlayers.values()].map((p) => ({ name: p.name, color: p.color, char: p.char ?? 0, downed: p.downed, escaped: p.escaped, me: p.id === this.myId, hidden: !!w.hidden[p.id] })),
+      players: [...this.snapPlayers.values()].map((p) => ({ name: p.name, color: p.color, char: p.char ?? 0, downed: p.downed, dead: !!p.dead, escaped: p.escaped, me: p.id === this.myId, hidden: !!w.hidden[p.id] })),
       fear: this.fear,
       sanity: this.sanity,
       charName: this.lobby.find((p) => p.id === this.myId)?.name ?? this.ch.name,
-      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes] },
-      room: room?.timed && !inCine ? { name: room.name, time: w.roomTimers[room.id] ?? 40, max: 40 } : null,
+      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes], cutter: w.cutter },
+      room: room?.timed && !inCine ? { name: room.name, time: w.roomTimers[room.id] ?? 35, max: 35 } : null,
       alarm: now < this.alarmUntilLocal && room?.id === this.alarmRoomLocal,
       hidden: this.hiddenIn ? { breath: this.breath, holding: this.holding, danger } : null,
       touch: this.touch,
       stage: w.stage,
-      nearby: this.nearbyPoints(inCine || !!this.hiddenIn || this.downed),
+      nearby: this.nearbyPoints(inCine || !!this.hiddenIn || this.downed || this.dead || !!this.vent),
       action: this.fileText || this.noteOpen || inCine ? null : Game.actionOf(prompt),
     });
   }
@@ -1292,48 +1400,42 @@ export class Game {
     const e = this.world.ended!;
     const nameOf = (id: string) => this.snapPlayers.get(id)?.name ?? this.lobby.find((p) => p.id === id)?.name ?? '?';
     const meEsc = e.escaped.includes(this.myId);
-    const allOut = e.left.length === 0 && e.escaped.length > 0;
-    const leftNames = e.left.filter((id) => id !== this.myId).map(nameOf);
-    const escNames = e.escaped.filter((id) => id !== this.myId).map(nameOf);
+    const leftNames = e.left.map(nameOf);
+    const escNames = e.escaped.map(nameOf);
+    const solo = this.lobby.length === 1;
     const c = (cx: number, cz: number, y = 1.6) => wp(cx, cz, y);
-    const sx = this.spawnPos.x, sz = this.spawnPos.z;
-    const wake: Shot = { dur: 4.5, cam: { from: [sx, 0.45, sz - 0.3], to: [sx, 1.62, sz], lookFrom: [sx, 3.0, sz - 0.9], lookTo: [sx, 1.55, sz + 2], fov: 72, roll: 0.25 }, lids: [1, 0], caption: '...yine mi bu yatak?', sfx: ['heartbeat'] };
-    if (meEsc) {
-      const shots: Shot[] = [
-        { dur: 3.4, hidePlayers: true, cam: { from: c(14, 23.3, 1.6), to: c(14, 23.15, 1.6), lookFrom: c(14, 20, 1.5), lookTo: c(14, 20, 1.6), fov: 62, shake: 0.25 }, door3: [1, 0],
-          monster: { from: [14, 17.6], to: [14, 21.3], speed: 4.2, agitated: true }, caption: allOut ? 'Herkes içeride. Kapılar kapanıyor...' : `${leftNames.join(', ')} hâlâ dışarıda...`, sfx: ['stinger', 'slam'] },
-        { dur: 3.2, cam: { from: c(14, 23.3, 1.6), to: c(14, 23.3, 1.5), lookFrom: c(14, 22.2, 1.5), lookTo: c(14, 22.2, 1.3), fov: 58, shake: 0.7 }, door3: [0, 0], caption: 'Asansör sarsılarak yükseliyor. Kapının ardından tırmalama sesleri...', sfx: ['rumble', 'drone'] },
-        { dur: 2.6, black: true, title: 'B-1 · 0 · 1 · 2 · 3 ...', type: true, sfx: ['ding'] },
-      ];
-      if (allOut) shots.push(
-        { dur: 5, cam: { from: c(3, 4.5, 1.7), to: c(3, 3.5, 1.6), lookFrom: c(2, 1.5, 0.8), lookTo: c(1.5, 1.3, 0.7), fov: 55 }, caption: 'B-101. Yataklar boş. Bu sefer... gerçekten boş.' },
-        { dur: 3.5, cam: { from: c(28, 8), to: c(24, 8), lookFrom: c(14, 8, 1.5), lookTo: c(8, 8, 1.4), fov: 58 }, caption: 'Koridorlarda artık kimsenin sesi yok.' },
-        { dur: 5, black: true, title: 'DÖNGÜ KIRILDI?', sub: 'Asansörün göstergesinde hâlâ B-101 yazıyor.', sfx: ['boom', 'droneOff'] },
-      );
-      else shots.push(
-        { dur: 4.5, cam: { from: c(8, 8), to: c(9, 8), lookFrom: c(13, 8, 1.7), lookTo: c(13, 8, 1.8), fov: 42 }, monster: { from: [12.6, 8], to: [12.6, 8], speed: 0, faceCam: true }, caption: 'Göğsünde yeni bir yüz var. Ağzı hâlâ senin adını söylüyor.', sfx: ['moan'] },
-        { ...wake },
-        { dur: 4.5, black: true, title: 'GECE TEKRAR BAŞLIYOR', sub: 'Bu sefer kimseyi bırakma.', sfx: ['boom', 'droneOff'] },
-      );
-      return shots;
-    }
-    if (this.world.doors['3']) {
+    if (e.reason === 'wipe') {
+      // Nöbetçi yerdekilerin arasında dolaşır, sonra kameraya (sana) eğilir
+      const px = this.pos.x, pz = this.pos.z;
+      let best: [number, number] = [1, 0], bestD = 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]) {
+        let d = 0; for (let k = 0.5; k < 9; k += 0.5) { const cc = toCell(px + dx * k, pz + dz * k); if (isSolid(cc.cx, cc.cz, this.world.doors)) break; d = k; }
+        if (d > bestD) { bestD = d; best = [dx, dz]; }
+      }
+      const far = Math.max(2.5, bestD - 0.5);
+      const mx = (k: number) => (px + best[0] * k) / CELL - 0.5, mz = (k: number) => (pz + best[1] * k) / CELL - 0.5;
+      const yaw = Math.atan2(-best[0], -best[1]);
+      const cam = (h: number, look: number): Shot['cam'] => ({ from: [px - best[0] * 0.3, h, pz - best[1] * 0.3], to: [px - best[0] * 0.2, h + 0.05, pz - best[1] * 0.2], lookFrom: [px + best[0] * 4, look, pz + best[1] * 4], lookTo: [px + best[0] * 4, look + 0.1, pz + best[1] * 4], fov: 58, roll: 0.35 });
+      void yaw;
       return [
-        { dur: 3.6, cam: { from: c(14, 20.2, 0.45), to: c(14, 20.6, 0.5), lookFrom: c(14, 22.5, 1.2), lookTo: c(14, 22.5, 1.3), fov: 62, roll: 0.3 }, door3: [1, 0],
-          caption: escNames.length ? `${escNames.join(', ')} kapıyı senin yüzüne kapattı.` : 'Kapılar kimseyi beklemedi.', sfx: ['slam', 'heartbeat', 'drone'] },
-        { dur: 2.8, cam: { from: c(14.2, 20.6, 0.5), to: c(14.2, 20.6, 0.5), lookFrom: c(11, 19.8, 1.4), lookTo: c(12.8, 20.3, 1.8), fov: 50, roll: 0.2 }, door3: [0, 0],
-          monster: { from: [9.5, 19.8], to: [12.6, 20.4], speed: 2, agitated: true }, caption: 'Arkanda bir nefes.', sfx: ['moan'] },
-        { dur: 1.7, cam: { from: c(14.2, 20.6, 0.6), to: c(14.2, 20.6, 0.75), lookFrom: c(13.55, 20.55, 1.9), lookTo: c(13.6, 20.55, 2.0), fov: 42, shake: 1 }, door3: [0, 0],
-          monster: { from: [13.2, 20.55], to: [13.35, 20.55], speed: 0, agitated: true, scare: true, faceCam: true }, glitch: 0.8, flash: true, sfx: ['scream'] },
-        { dur: 5, black: true, title: 'NÖBET BİTMEDİ', sub: 'Nöbetçi artık senin sesinle konuşuyor.', sfx: ['boom', 'droneOff'] },
+        { dur: 2.2, black: true, title: solo ? 'YERE DÜŞTÜN' : 'AYAKTA KİMSE KALMADI', type: true, sfx: ['drone', 'heartbeat'] },
+        { dur: 5.2, cam: cam(0.35, 1.0), monster: { from: [mx(far), mz(far)], to: [mx(1.6), mz(1.6)], speed: 1.1, agitated: true }, caption: solo ? 'Fener elinden kayıp gitti. Ayak sesleri yaklaşıyor.' : 'Herkes yerde. Nöbetçi aranızda geziniyor... birini seçiyor.', sfx: ['moan'] },
+        { dur: 1.7, cam: { from: [px, 0.4, pz], to: [px, 0.5, pz], lookFrom: [px + best[0] * 0.9, 1.75, pz + best[1] * 0.9], lookTo: [px + best[0] * 0.9, 1.9, pz + best[1] * 0.9], fov: 40, shake: 1, roll: 0.2 },
+          monster: { from: [mx(1.05), mz(1.05)], to: [mx(0.95), mz(0.95)], speed: 0, agitated: true, scare: true, faceCam: true }, glitch: 0.85, flash: true, sfx: ['scream'] },
+        { dur: 4.2, black: true, title: solo ? 'ÖLDÜN' : 'HEPİNİZ ÖLDÜNÜZ', sub: 'Gece yeniden başlıyor...', sfx: ['boom', 'droneOff'] },
       ];
     }
-    return [
-      { dur: 4, cam: { from: c(3, 8, 0.4), to: c(3.3, 8, 0.45), lookFrom: c(12, 8, 1.3), lookTo: c(12, 8, 1.4), fov: 55, roll: 0.3 }, monster: { from: [14, 8], to: [6.5, 8], speed: 1.4, agitated: true }, caption: 'Floresanlar birer birer söndü.', sfx: ['drone', 'moan'] },
-      { dur: 1.6, cam: { from: c(3.3, 8, 0.5), to: c(3.3, 8, 0.6), lookFrom: c(4.1, 8, 1.75), lookTo: c(4.1, 8, 1.85), fov: 40, shake: 1 }, monster: { from: [4.4, 8], to: [4.15, 8], speed: 0, agitated: true, scare: true, faceCam: true }, glitch: 0.8, flash: true, sfx: ['scream'] },
-      { dur: 4.5, cam: { from: [sx, 0.5, sz], to: [sx, 0.45, sz], lookFrom: [sx, 3, sz - 0.5], lookTo: [sx, 3, sz - 0.4], fov: 70, roll: 0.25 }, lids: [0, 1], caption: 'Bir yerlerde bir kalem kâğıda dokunuyor: "Gece ..."', sfx: ['heartbeat'] },
-      { dur: 5, black: true, title: 'NÖBET BİTMEDİ', sub: 'Gece yeniden başlayacak.', sfx: ['boom', 'droneOff'] },
+    // kaçış: avludan ana kapıya bakış — Nöbetçi eşikte durur
+    const shots: Shot[] = [
+      { dur: 4.2, hidePlayers: false, cam: { from: c(45.6, 19.2, 1.5), to: c(44.6, 19.1, 1.55), lookFrom: c(41, 19, 1.6), lookTo: c(41, 19, 1.5), fov: 55 },
+        monster: { from: [37.5, 19], to: [40.3, 19], speed: 2.6, agitated: true }, caption: meEsc ? 'Arkandaki kapıdan bir şey koşarak geliyor...' : `${escNames.join(', ')} kapıdan çıktı...`, sfx: ['stinger'] },
+      { dur: 4.0, cam: { from: c(43.2, 18.4, 1.3), to: c(43.0, 18.5, 1.35), lookFrom: c(41.2, 19, 2.0), lookTo: c(41.2, 19, 2.05), fov: 40, shake: 0.2 },
+        monster: { from: [40.5, 19], to: [40.5, 19], speed: 0, agitated: true, faceCam: true }, caption: '...ama eşiği geçemedi. Ay ışığına dokunamıyor.', sfx: ['moan'] },
+      { dur: 4.5, cam: { from: c(46.5, 21.5, 1.7), to: c(46.6, 21.6, 2.4), lookFrom: c(41, 19, 1.5), lookTo: c(41, 19, 2.2), fov: 60 },
+        monster: { from: [40.4, 19], to: [37, 19], speed: 1.2, agitated: false }, caption: e.left.length ? `İçeride kalanlar: ${leftNames.join(', ')}. Ağzı onların adlarını tekrarlıyor.` : 'Sesler sustu. Arkanızda yalnızca karanlık bir bina var.', sfx: ['drone'] },
+      { dur: 5.5, black: true, title: meEsc ? (e.left.length ? 'KAÇTIN' : solo ? 'KAÇTIN' : 'HEPİNİZ KAÇTINIZ') : 'GERİDE KALDIN', sub: meEsc ? (e.left.length ? 'Ama döngü kırılmadı. Birileri hâlâ içeride.' : 'Çamlıca Sanatoryumu arkanda kaldı... bu gece.') : 'Nöbetçi artık senin sesinle konuşuyor.', sfx: ['boom', 'droneOff'] },
     ];
+    return shots;
   }
 
   /** Yakındaki etkileşimli nesnelerin ekran konumları (modern etkileşim noktaları) */
@@ -1357,6 +1459,9 @@ export class Game {
     if (!p) return null;
     const t = p.toLocaleLowerCase('tr-TR');
     if (t.includes('kaldır')) return 'KALDIR';
+    if (t.includes('fenerini al')) return 'AL';
+    if (t.includes('havalandırma')) return 'SÜRÜN';
+    if (t.includes('zinciri kes')) return 'KES';
     if (t.includes('ara')) return 'ARA';
     if (t.includes('saklan')) return 'SAKLAN';
     if (t.includes('çık')) return 'ÇIK';
@@ -1365,7 +1470,6 @@ export class Game {
     if (t.includes('tak')) return 'TAK';
     if (t.includes('dök') || t.includes('doldur')) return 'DÖK';
     if (t.includes('çalıştır')) return 'ÇALIŞTIR';
-    if (t.includes('çağır')) return 'ÇAĞIR';
     return 'BAK';
   }
 
@@ -1393,8 +1497,7 @@ export class Game {
     document.removeEventListener('pointerlockchange', this.onLockChange);
     if (document.pointerLockElement) document.exitPointerLock();
     this.audio.stopAll();
-    this.voice?.stop();
-    this.net?.close();
+    if (!this.keepNet) { this.voice?.stop(); this.net?.close(); }
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }

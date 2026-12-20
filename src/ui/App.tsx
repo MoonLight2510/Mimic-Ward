@@ -7,6 +7,7 @@ import { charOf } from '../game/characters';
 import { Menu } from './Menu';
 import { Lobby } from './Lobby';
 import { GameView } from './GameView';
+import { Splash } from './Splash';
 
 export type Role = 'host' | 'client' | 'solo';
 export interface Session {
@@ -26,7 +27,7 @@ export default function App() {
     const s = loadSettings();
     return s;
   });
-  const [screen, setScreen] = useState<'menu' | 'lobby' | 'game'>('menu');
+  const [screen, setScreen] = useState<'splash' | 'menu' | 'lobby' | 'game'>(() => (location.search || sessionStorage.getItem('mw-intro-seen') ? 'menu' : 'splash'));
   const [session, setSession] = useState<Session | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -142,6 +143,20 @@ export default function App() {
     setSession({ ...cur, players });
   }
 
+  function removeBot(id: string) {
+    const cur = sessRef.current; if (!cur || cur.role !== 'host') return;
+    const players = cur.players.filter((p) => p.id !== id);
+    (cur.net as HostNet).broadcast({ t: 'lobby', players });
+    setSession({ ...cur, players });
+  }
+
+  /** Yeni gece: aynı oyuncularla oyunu baştan kur (bağlantı korunur) */
+  function restartGame() {
+    const cur = sessRef.current; if (!cur) return;
+    if (cur.role === 'solo') { solo(cur.players.length > 1); return; }
+    setGameKey((k) => k + 1);
+  }
+
   function start() {
     const cur = sessRef.current; if (!cur || cur.role !== 'host') return;
     (cur.net as HostNet).broadcast({ t: 'start', players: cur.players });
@@ -170,18 +185,21 @@ export default function App() {
         session={session}
         settings={location.search.includes('nointro') ? { ...settings, intro: false } : settings}
         onExit={() => { setSession(null); setScreen('menu'); }}
-        onRetrySolo={session.role === 'solo' && !session.trailer ? () => solo(session.players.length > 1) : undefined}
+        onRestart={restartGame}
         onSettings={setSettings}
       />
     );
   }
   if (screen === 'lobby' && session) {
-    return <Lobby session={session} error={error} onStart={start} onLeave={leave} onAddBot={addBot} onChar={changeChar} myChar={settings.char} />;
+    return <Lobby session={session} error={error} onStart={start} onLeave={leave} onAddBot={addBot} onRemoveBot={removeBot} onChar={changeChar} myChar={settings.char} />;
+  }
+  if (screen === 'splash') {
+    return <Splash onStart={() => { sessionStorage.setItem('mw-intro-seen', '1'); trailer(); }} onSkip={() => { sessionStorage.setItem('mw-intro-seen', '1'); setScreen('menu'); }} />;
   }
   return (
     <Menu
       settings={settings} setSettings={setSettings} busy={busy} error={error}
-      onCreate={createRoom} onJoin={joinRoom} onSolo={solo} onTrailer={trailer}
+      onCreate={createRoom} onJoin={joinRoom} onSolo={solo}
     />
   );
 }

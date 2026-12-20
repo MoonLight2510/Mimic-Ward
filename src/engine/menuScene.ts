@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { buildLevel } from './level';
 import { buildMonster, buildCharacter } from './models';
-import { charsReady, preloadCharacters } from './skinned';
+import { charsReady, preloadCharacters, preloadMonster } from './skinned';
 import { PostFX } from './postfx';
 import { dotTexture } from './textures';
 import { buildInteractables } from '../game/interactables';
@@ -47,6 +47,7 @@ export class MenuScene {
     this.scene.add(lvl.root);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); this.scene.add(l); this.lights.push(l); }
     this.scene.add(this.monster.group);
+    preloadMonster().then(() => { const m = buildMonster(); if (m.faceY === undefined || !this.raf) return; this.scene.remove(this.monster.group); this.monster = m; this.scene.add(m.group); });
     this.scene.add(this.camera);
     // elde tutulan fener
     this.torch = new THREE.SpotLight('#ffe6c2', 22, 26, 0.42, 0.65, 1.5);
@@ -116,7 +117,7 @@ export class MenuScene {
   };
 
   dispose() {
-    cancelAnimationFrame(this.raf);
+    cancelAnimationFrame(this.raf); this.raf = 0;
     window.removeEventListener('resize', this.resize);
     this.renderer.dispose();
     this.renderer.domElement.remove();

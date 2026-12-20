@@ -3,6 +3,7 @@ import { AudioEngine } from '../audio/AudioEngine';
 import { buildLevel, type Level } from '../engine/level';
 import { buildMonster, buildPlayer, buildViewGun, buildViewHands, type MonsterModel, type PlayerModel } from '../engine/models';
 import { PostFX } from '../engine/postfx';
+import { preloadMonster } from '../engine/skinned';
 import { beamTexture, bloodTextTexture, dotTexture } from '../engine/textures';
 import type { ClientNet, HostNet, Voice } from '../net/Net';
 import { charOf, type CharacterDef } from './characters';
@@ -239,6 +240,15 @@ export class Game {
     this.jsMonster = buildMonster(); this.jsMonster.group.visible = false; this.jsMonster.eyeLight.distance = 2.5;
     this.camera.add(this.jsMonster.group);
     this.phantom = buildMonster(); this.phantom.group.visible = false; this.scene.add(this.phantom.group);
+    // gerçekçi canavar modeli henüz yüklenmediyse yüklenince değiştir
+    if (this.monster.faceY === undefined) preloadMonster().then(() => {
+      if (this.disposed) return;
+      const m = buildMonster(); if (m.faceY === undefined) return;
+      const swap = (old: MonsterModel, parent: THREE.Object3D) => { old.group.removeFromParent(); m.group.visible = old.group.visible; parent.add(m.group); };
+      swap(this.monster, this.scene); m.group.position.copy(this.monster.group.position); this.monster = m;
+      const j = buildMonster(); this.jsMonster.group.removeFromParent(); j.group.visible = false; this.camera.add(j.group); this.jsMonster = j;
+      const ph = buildMonster(); this.phantom.group.removeFromParent(); ph.group.visible = false; this.scene.add(ph.group); this.phantom = ph;
+    });
     const jsLight = new THREE.PointLight('#ff4a30', 0, 3, 2); jsLight.position.set(0, 0.3, -0.3); this.camera.add(jsLight); jsLight.name = 'jsLight';
 
     this.beaconMat = new THREE.MeshBasicMaterial({ map: beamTexture(), color: '#ffd36a', transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
@@ -1154,8 +1164,8 @@ export class Game {
 
     if (js.fake) {
       jm.group.visible = js.t < 0.3;
-      jm.group.position.set(0, -2.26, -1.6);
       jm.update(t, dt, 0, true, true);
+      this.frameFace(jm, 0, 0, -1.4);
       this.fx.set('uGlitch', 0.7); this.fx.set('uBlack', 0);
       if (js.t > 0.35) { this.js = null; jm.group.visible = false; this.fx.set('uGlitch', 0); jsLight.intensity = 0; }
       return;
@@ -1180,17 +1190,17 @@ export class Game {
       const k = Math.min(1, (js.t - 0.22) / 0.09);
       const grab = Math.max(0, (js.t - 0.6) / 0.65);
       jm.group.visible = true;
-      jm.group.position.set((R() - 0.5) * 0.08, -2.3 + Math.sin(js.t * 50) * 0.035 + grab * 0.12, -2.3 + k * 0.75 + grab * 0.35);
       jm.group.rotation.set(0, (R() - 0.5) * 0.08, (R() - 0.5) * 0.3);
       jm.update(t, dt, 0, true, true);
+      this.frameFace(jm, (R() - 0.5) * 0.06, 0.04 + Math.sin(js.t * 50) * 0.03 - grab * 0.04, -(2.1 - k * 0.9 - grab * 0.45));
       shake = 0.28 + grab * 0.25; fov = 70 - Math.min(1, (js.t - 0.22) / 0.4) * 30;
       eyeY = this.eye + grab * 0.22;                 // seni yerden kaldırır
       pitch = grab * 0.12 + Math.sin(js.t * 31) * 0.05 * grab;
       const strobe = Math.floor(js.t * 20) % 2 === 0;
       this.fx.flashColor(0.95, 0.05, 0.03);
-      this.fx.set('uFlash', strobe ? 0.3 : 0.05);
+      this.fx.set('uFlash', strobe ? 0.16 : 0.03);
       this.fx.set('uBlack', strobe ? 0 : 0.45);
-      this.fx.set('uGlitch', js.t < 0.32 ? 1 : 0.25 + (R() < 0.18 ? 0.7 : 0));
+      this.fx.set('uGlitch', js.t < 0.3 ? 0.8 : 0.1 + (R() < 0.12 ? 0.6 : 0));
       jsLight.intensity = R() < 0.7 ? 3.5 : 0.4;
     } else if (js.t < 1.6) {
       // 2) ani sessizlik ve karanlık (sadece kalp)
@@ -1204,13 +1214,13 @@ export class Game {
       if (crossed(1.6)) { a.secondShriek(); this.shake = 1; this.vib([60, 20, 300, 40, 500]); }
       const k = Math.min(1, (js.t - 1.6) / 0.06);
       jm.group.visible = true;
-      jm.group.position.set((R() - 0.5) * 0.1, -2.18, -1.75 + k * 0.5);
       jm.group.rotation.set(0.1, 0, 0.6 + (R() - 0.5) * 0.2);
       jm.update(t, dt, 0, true, true);
+      this.frameFace(jm, (R() - 0.5) * 0.08, 0.02, -(1.05 - k * 0.6));
       shake = 0.38; fov = 40;
       this.fx.flashColor(1, 1, 1);
       this.fx.set('uFlash', js.t < 1.68 ? 0.95 : js.t < 1.75 ? 0.3 : 0);
-      this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.55 + R() * 0.4);
+      this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.12 + (R() < 0.15 ? 0.5 : 0));
       jsLight.intensity = 3.5;
       const f = Math.min(1, (js.t - 1.9) / 0.4);
       if (f > 0) { camRoll = 1.3 * f; eyeY = this.eye + 0.2 - (this.eye + 0.2 - 0.3) * f; jm.group.position.y -= f * 0.9; pitch = -0.3 * f; }
@@ -1230,6 +1240,14 @@ export class Game {
       this.js = null; jm.group.visible = false; this.pitch = 0;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 0); jsLight.intensity = 0;
     }
+  }
+
+  /** Canavarın yüzünü kamera uzayında (x, y, z) noktasına getir */
+  private frameFace(jm: MonsterModel, x: number, y: number, z: number) {
+    if (!jm.face) { jm.group.position.set(x, y - 2.26, z); return; }
+    jm.group.position.set(0, 0, 0); jm.group.updateMatrixWorld(true);
+    const p = jm.face.getWorldPosition(new THREE.Vector3()); this.camera.worldToLocal(p);
+    jm.group.position.set(x - p.x, y - p.y, z - p.z);
   }
 
   /** Havalandırma: eğil, karanlıkta sürün, öbür uçtan çık */

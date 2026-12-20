@@ -36,9 +36,16 @@ export interface MonsterModel {
   group: THREE.Group;
   update(t: number, dt: number, speed: number, agitated: boolean, scare?: boolean, stunned?: boolean): void;
   eyeLight: THREE.PointLight;
+  /** yüzün grup içindeki konumu (jumpscare çerçevelemesi) */
+  faceY?: number; faceZ?: number;
+  /** jumpscare'de kameraya hizalanacak yüz düğümü */
+  face?: THREE.Object3D;
 }
 
-export function buildMonster(): MonsterModel {
+/** Gerçekçi gövdeli canavar yüklendiyse onu, yoksa prosedürel olanı kur */
+export function buildMonster(): MonsterModel { return buildSkinnedMonster() ?? buildProceduralMonster(); }
+
+export function buildProceduralMonster(): MonsterModel {
   const skinTex = paleSkinTexture();
   const skin = new THREE.MeshStandardMaterial({ map: skinTex, bumpMap: skinTex, bumpScale: 3, color: '#9c9a8e', roughness: 0.38, metalness: 0.02 });
   const wet = new THREE.MeshStandardMaterial({ map: skinTex, color: '#8f8a86', roughness: 0.15, metalness: 0.05 });
@@ -79,7 +86,7 @@ export function buildMonster(): MonsterModel {
   // gövdeye gömülü kurban yüzleri
   const faces: { g: THREE.Group; mouth: THREE.Mesh }[] = [];
   for (const [x, y, s, ry] of [[0.07, 0.62, 1, 0.2], [-0.1, 0.42, 0.85, -0.3], [0.05, 0.22, 0.7, 0.1]] as const) {
-    const f = new THREE.Group(); f.position.set(x, y, 0.13); f.rotation.y = ry; f.scale.setScalar(s); torso.add(f);
+    const f = new THREE.Group(); f.position.set(x, y, 0.13); f.rotation.y = ry; f.scale.setScalar(s); f.name = 'vface'; torso.add(f);
     const head = new THREE.Mesh(sph(0.075, 14, 12), victimSkin); head.scale.set(0.85, 1.1, 0.55); f.add(head);
     for (const ex of [-0.027, 0.027]) { const e = new THREE.Mesh(sph(0.015, 8, 6), dark); e.position.set(ex, 0.018, 0.035); e.scale.z = 0.5; f.add(e); }
     const mouth = new THREE.Mesh(sph(0.02, 8, 6), dark); mouth.position.set(0, -0.035, 0.035); mouth.scale.set(0.9, 1.4, 0.4); f.add(mouth);
@@ -124,12 +131,12 @@ export function buildMonster(): MonsterModel {
   // --- boyun + dikey yarılan kafa ---
   const neck = new THREE.Group(); neck.position.y = 0.94; torso.add(neck);
   const neckM = new THREE.Mesh(organic(cyl(0.045, 0.07, 0.42, 10), 0.008, 25), skin); neckM.position.y = 0.21; neck.add(neckM);
-  const head = new THREE.Group(); head.position.y = 0.44; neck.add(head);
+  const head = new THREE.Group(); head.position.y = 0.44; head.name = 'mhead'; neck.add(head);
   const cranium = new THREE.Mesh(organic(new THREE.SphereGeometry(0.15, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.4), 0.012, 16, 7), skin);
   cranium.scale.set(0.95, 1.35, 1.1); cranium.position.y = 0.04; head.add(cranium);
   const halves: THREE.Group[] = [];
   for (const side of [-1, 1]) {
-    const pivot = new THREE.Group(); pivot.position.set(0, 0, -0.08); head.add(pivot);
+    const pivot = new THREE.Group(); pivot.position.set(0, 0, -0.08); pivot.name = side < 0 ? 'half0' : 'half1'; head.add(pivot);
     const half = new THREE.Mesh(organic(new THREE.SphereGeometry(0.15, 16, 16, side < 0 ? -Math.PI / 2 : Math.PI / 2, Math.PI, Math.PI * 0.32, Math.PI * 0.68), 0.01, 18, side * 3), skin);
     half.scale.set(0.95, 1.5, 1.15); half.position.set(0, 0.02, 0.08); pivot.add(half);
     const inner = new THREE.Mesh(organic(new THREE.SphereGeometry(0.135, 14, 12, side < 0 ? -Math.PI / 2 : Math.PI / 2, Math.PI, Math.PI * 0.36, Math.PI * 0.64), 0.015, 25, side), flesh);
@@ -154,7 +161,7 @@ export function buildMonster(): MonsterModel {
 
   let phase = 0, snap = 0, snapT = 0, tilt = 0;
   return {
-    group: g, eyeLight,
+    group: g, eyeLight, face: head,
     update(t, dt, speed, agitated, scare = false, stunned = false) {
       phase += dt * (1.0 + speed * 1.5);
       const sw = Math.min(1, speed / 2.4);
@@ -218,7 +225,8 @@ export function buildMonster(): MonsterModel {
 //  OYUNCU KARAKTERLERİ
 // ======================================================================
 import { buildCharacter as buildProcedural, type PlayerModel } from './human';
-import { buildSkinned } from './skinned';
+import { buildSkinned, buildSkinnedMonster, registerProcMonster } from './skinned';
+registerProcMonster(() => buildProceduralMonster());
 /** Önce gerçek iskeletli modeli dene; yüklenmediyse prosedürel modele dön */
 export const buildCharacter = (charId: number, opts: { label?: string; labelColor?: string } = {}): PlayerModel => buildSkinned(charId, opts) ?? buildProcedural(charId, opts);
 function lathe(points: [number, number][], seg = 20) { return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), seg); }

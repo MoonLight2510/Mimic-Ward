@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ClientNet, HostNet, Voice, makeRoomCode } from '../net/Net';
 import type { LobbyPlayer, ToClient } from '../game/types';
 import type { Settings } from '../game/Game';
-import { loadSettings, randomName, saveSettings } from './settings';
+import { loadSettings, saveSettings } from './settings';
+import { charOf } from '../game/characters';
 import { Menu } from './Menu';
 import { Lobby } from './Lobby';
 import { GameView } from './GameView';
@@ -18,12 +19,11 @@ export interface Session {
   trailer?: boolean;
 }
 
-const BOT_NAMES = ['Nil (BOT)', 'Bora (BOT)', 'Ece (BOT)'];
+const botName = (char: number) => `${charOf(char).name} (BOT)`;
 
 export default function App() {
   const [settings, setSettingsState] = useState<Settings>(() => {
     const s = loadSettings();
-    if (!s.name) s.name = randomName();
     return s;
   });
   const [screen, setScreen] = useState<'menu' | 'lobby' | 'game'>('menu');
@@ -110,7 +110,7 @@ export default function App() {
 
   function solo(withBot: boolean) {
     const players: LobbyPlayer[] = [{ id: 'me', name: settings.name, color: 0, char: settings.char }];
-    if (withBot) players.push({ id: 'bot-1', name: BOT_NAMES[0], color: 1, char: (settings.char + 1) % 4, bot: true });
+    if (withBot) players.push({ id: 'bot-1', name: botName((settings.char + 1) % 4), color: 1, char: (settings.char + 1) % 4, bot: true });
     setSession({ role: 'solo', code: 'SOLO', myId: 'me', players, net: null, voice: null });
     setGameKey((k) => k + 1);
     setScreen('game');
@@ -137,7 +137,7 @@ export default function App() {
     const used = new Set(cur.players.map((p) => p.color));
     const color = [0, 1, 2, 3].find((c) => !used.has(c)) ?? 0;
     const nb = cur.players.filter((p) => p.bot).length;
-    const players = [...cur.players, { id: `bot-${nb + 1}`, name: BOT_NAMES[nb % 3], color, char: (nb + 1) % 4, bot: true }];
+    const players = [...cur.players, { id: `bot-${nb + 1}`, name: botName((nb + 1) % 4), color, char: (nb + 1) % 4, bot: true }];
     (cur.net as HostNet).broadcast({ t: 'lobby', players });
     setSession({ ...cur, players });
   }
@@ -171,6 +171,7 @@ export default function App() {
         settings={location.search.includes('nointro') ? { ...settings, intro: false } : settings}
         onExit={() => { setSession(null); setScreen('menu'); }}
         onRetrySolo={session.role === 'solo' && !session.trailer ? () => solo(session.players.length > 1) : undefined}
+        onSettings={setSettings}
       />
     );
   }

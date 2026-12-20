@@ -3,46 +3,60 @@ import * as THREE from 'three';
 import { buildLevel } from './level';
 import { buildMonster, buildCharacter } from './models';
 import { PostFX } from './postfx';
+import { dotTexture } from './textures';
 import { buildInteractables } from '../game/interactables';
 import { WALL_H, wp } from '../game/map';
 
 type V3 = [number, number, number];
 const c = (cx: number, cz: number, y = 1.6): V3 => wp(cx, cz, y);
-const SHOTS: { from: V3; to: V3; look: V3; monster?: [number, number] }[] = [
-  { from: c(28, 8), to: c(22, 8), look: c(10, 8, 1.4) },
-  { from: c(1, 1, 2.2), to: c(1.6, 2.6, 1.9), look: c(4, 5, 0.7) },
-  { from: c(2, 15), to: c(6, 15), look: c(18, 15, 1.4), monster: [17, 15] },
-  { from: c(15, 1, 2.0), to: c(17, 1.6, 1.9), look: c(18, 5, 0.9) },
-  { from: c(6, 18, 1.9), to: c(10, 18.6, 1.8), look: c(14, 20, 0.8) },
+/** Uzun, yavaş "elde kamera" çekimleri; canavar bazen ışık titreyince belirir */
+const SHOTS: { from: V3; to: V3; lookFrom: V3; lookTo: V3; dur: number; monster?: [number, number] }[] = [
+  { from: c(28, 8, 1.62), to: c(15, 8, 1.6), lookFrom: c(6, 8, 1.45), lookTo: c(2, 8, 1.4), dur: 26, monster: [3, 8] },
+  { from: c(1.2, 1.2, 1.7), to: c(4.6, 4.6, 1.62), lookFrom: c(5, 3, 0.8), lookTo: c(3, 7, 1.3), dur: 20 },
+  { from: c(2, 15, 1.6), to: c(10, 15, 1.58), lookFrom: c(20, 15, 1.4), lookTo: c(26, 15, 1.4), dur: 22, monster: [24, 15] },
+  { from: c(8, 18, 1.7), to: c(19, 20, 1.6), lookFrom: c(14, 19, 0.9), lookTo: c(22, 18, 1.2), dur: 22 },
 ];
 
 export class MenuScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(55, 1, 0.05, 120);
+  private camera = new THREE.PerspectiveCamera(52, 1, 0.05, 120);
   private fx: PostFX;
   private raf = 0;
-  private t = 2;
+  private t = 0;
   private lights: THREE.PointLight[] = [];
   private fixtures: ReturnType<typeof buildLevel>['fixtures'];
   private monster = buildMonster();
   private clock = new THREE.Clock();
+  private torch: THREE.SpotLight;
+  private dust: THREE.Points;
+  private shotStart = 0; private shot = 0;
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.2;
+    this.renderer.toneMappingExposure = 1.05;
     host.appendChild(this.renderer.domElement);
-    this.scene.background = new THREE.Color('#07090a');
-    this.scene.fog = new THREE.FogExp2('#090c0d', 0.05);
-    this.scene.add(new THREE.HemisphereLight('#6d7f86', '#201a16', 0.4));
+    this.scene.background = new THREE.Color('#050607');
+    this.scene.fog = new THREE.FogExp2('#07090a', 0.06);
+    this.scene.add(new THREE.HemisphereLight('#5d6f76', '#1a1512', 0.22));
     const lvl = buildLevel(buildInteractables());
     this.fixtures = lvl.fixtures;
     this.scene.add(lvl.root);
-    for (let i = 0; i < 6; i++) { const l = new THREE.PointLight('#d8efe2', 0, 16, 1.4); this.scene.add(l); this.lights.push(l); }
+    for (let i = 0; i < 6; i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); this.scene.add(l); this.lights.push(l); }
     this.scene.add(this.monster.group);
     this.scene.add(this.camera);
+    // elde tutulan fener
+    this.torch = new THREE.SpotLight('#ffe6c2', 22, 26, 0.42, 0.65, 1.5);
+    this.torch.position.set(0.25, -0.25, 0.1); this.camera.add(this.torch);
+    const tt = new THREE.Object3D(); tt.position.set(0.05, -0.15, -6); this.camera.add(tt); this.torch.target = tt;
+    // toz
+    const N = 380; const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N * 3; i++) pos[i] = (Math.random() - 0.5) * 10;
+    const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.016, color: '#e8e0d0', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
+    this.dust.frustumCulled = false; this.scene.add(this.dust);
     this.fx = new PostFX(this.renderer, this.scene, this.camera);
     this.resize();
     window.addEventListener('resize', this.resize);
@@ -59,28 +73,44 @@ export class MenuScene {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta());
     this.t += dt;
-    const D = 9;
-    const i = Math.floor(this.t / D) % SHOTS.length, k = (this.t % D) / D;
-    const s = SHOTS[i];
-    const p = s.from.map((v, j) => v + (s.to[j] - v) * k) as V3;
-    this.camera.position.set(p[0], p[1], p[2]);
-    this.camera.lookAt(s.look[0], s.look[1] + Math.sin(this.t * 0.4) * 0.1, s.look[2]);
-    const fade = Math.min(1, k * D / 1.2, (1 - k) * D / 1.2);
+    let s = SHOTS[this.shot];
+    let k = (this.t - this.shotStart) / s.dur;
+    if (k >= 1) { this.shot = (this.shot + 1) % SHOTS.length; this.shotStart = this.t; s = SHOTS[this.shot]; k = 0; }
+    const e = k * k * (3 - 2 * k) * 0.6 + k * 0.4;
+    const L = (a: V3, b: V3) => a.map((v, j) => v + (b[j] - v) * e) as V3;
+    const p = L(s.from, s.to), look = L(s.lookFrom, s.lookTo);
+    // elde kamera: birkaç sinüsün toplamı + adım
+    const t = this.t;
+    const hx = Math.sin(t * 0.9) * 0.025 + Math.sin(t * 2.3) * 0.008, hy = Math.sin(t * 1.7) * 0.015 + Math.abs(Math.sin(t * 3.2)) * 0.012;
+    this.camera.position.set(p[0] + hx, p[1] + hy, p[2]);
+    this.camera.lookAt(look[0] + Math.sin(t * 0.5) * 0.25, look[1] + Math.sin(t * 0.7) * 0.08, look[2]);
+    this.camera.rotateZ(Math.sin(t * 0.6) * 0.012);
+    const fade = Math.min(1, k * s.dur / 1.8, (1 - k) * s.dur / 1.8);
     this.fx.set('uBlack', 1 - fade);
-    this.fx.set('uTime', this.t);
-    this.fx.set('uFear', s.monster ? 0.3 : 0.08);
-    // canavar silueti — koridor sonunda
-    this.monster.group.visible = !!s.monster && k > 0.35;
-    if (s.monster) { const mp = wp(s.monster[0], s.monster[1]); this.monster.group.position.set(mp[0], 0, mp[2]); this.monster.group.rotation.y = -Math.PI / 2; this.monster.update(this.t, dt, 0, false); }
-    // lambalar
-    const sorted = this.fixtures.filter((f) => f.kind !== 2).map((f) => ({ f, d: Math.hypot(f.x - p[0], f.z - p[2]) })).sort((a, b) => a.d - b.d);
+    this.fx.set('uTime', t);
+    // lambalar + canavar silueti (yalnızca yakın lamba söndüğünde)
+    let flick = false;
     for (const f of this.fixtures) {
       if (f.kind === 2) continue;
-      const n = Math.sin(this.t * 13 + f.phase) * Math.sin(this.t * 7.3 + f.phase * 2);
-      f.level = f.kind === 1 && n > 0.5 ? 0.08 : 1;
-      f.panel.emissiveIntensity = f.level * 2.2; if (f.cone) f.cone.opacity = 0.06 * f.level;
+      const n = Math.sin(t * 13 + f.phase) * Math.sin(t * 7.3 + f.phase * 2);
+      f.level = f.kind === 1 && n > 0.5 ? 0.06 : 1;
+      if (s.monster && f.kind === 1 && f.level < 0.5 && Math.hypot(f.x - wp(s.monster[0], s.monster[1])[0], f.z - wp(s.monster[0], s.monster[1])[2]) < 9) flick = true;
+      f.panel.emissiveIntensity = f.level * 2.2; if (f.cone) f.cone.opacity = 0.05 * f.level;
     }
-    this.lights.forEach((l, j) => { const s2 = sorted[j]; if (s2) { l.position.set(s2.f.x, WALL_H - 0.35, s2.f.z); l.intensity = s2.f.level * 14; } });
+    const showM = !!s.monster && k > 0.45 && k < 0.85 && (flick || Math.sin(t * 0.7) > 0.6);
+    this.monster.group.visible = showM;
+    if (s.monster) { const mp = wp(s.monster[0], s.monster[1]); this.monster.group.position.set(mp[0], 0, mp[2]); this.monster.group.rotation.y = Math.atan2(p[0] - mp[0], p[2] - mp[2]); this.monster.update(t, dt, 0, false); }
+    this.fx.set('uFear', showM ? 0.35 : 0.06);
+    this.torch.intensity = (Math.random() < 0.01 ? 4 : 22) * (0.92 + Math.sin(t * 9) * 0.04);
+    const sorted = this.fixtures.filter((f) => f.kind !== 2).map((f) => ({ f, d: Math.hypot(f.x - p[0], f.z - p[2]) })).sort((a, b) => a.d - b.d);
+    this.lights.forEach((l, j) => { const s2 = sorted[j]; if (s2) { l.position.set(s2.f.x, WALL_H - 0.35, s2.f.z); l.intensity = s2.f.level * 10; } });
+    // toz
+    const arr = (this.dust.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;
+    for (let i = 0; i < arr.length; i += 3) {
+      arr[i] += Math.sin(i + t * 0.3) * dt * 0.04; arr[i + 1] -= dt * 0.025;
+      for (let q = 0; q < 3; q++) { const cc = q === 0 ? p[0] : q === 1 ? p[1] : p[2]; if (arr[i + q] - cc > 5) arr[i + q] -= 10; else if (arr[i + q] - cc < -5) arr[i + q] += 10; }
+    }
+    (this.dust.geometry.attributes.position as THREE.BufferAttribute).needsUpdate = true;
     this.fx.render();
   };
 

@@ -101,7 +101,7 @@ export class HostSim {
       const hid = w.hidden[pid];
       Object.assign(p, m.p);
       if (hid) { const l = this.items.find((i) => i.id === hid)!; p.x = l.x; p.z = l.z; p.moving = false; p.fl = false; }
-      if (p.downed) { p.moving = false; p.run = false; }
+      if (p.downed) { p.run = false; p.crouch = false; p.fl = false; }
       if (!w.flashlights[pid]) p.fl = false;
     } else if (m.t === 'interact') this.interact(p, m.id);
     else if (m.t === 'revive') {

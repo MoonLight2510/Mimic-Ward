@@ -41,6 +41,8 @@ export class AudioEngine {
   }
 
   setVolume(v: number) { this.master.gain.value = v; }
+  /** Müzik/ambiyans ve efekt kanalları */
+  setMix(music: number, sfx: number) { this.amb.gain.value = music; this.sfx.gain.value = sfx; }
   get now() { return this.ctx.currentTime; }
   resume() { if (this.ctx.state !== 'running') this.ctx.resume(); }
 
@@ -555,6 +557,13 @@ export class AudioEngine {
     for (const f of [61.7, 65.4, 92.5]) this.tone(this.sfx, t, 'sine', f, f * 0.97, 2.0, 0.1);
   }
 
+  /** Yerde sürünme: kumaş/ten sürtünmesi + avuç darbesi */
+  drag() {
+    const t = this.now;
+    this.burst(this.sfx, t, 0.35, 'lowpass', 520, 0.16);
+    this.tone(this.sfx, t + 0.05, 'sine', 95, 50, 0.1, 0.18);
+    if (Math.random() < 0.4) this.ownBreath(0.6);
+  }
   rumble(dur = 3) {
     const t = this.now; const s = this.noiseSrc(true); const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
     const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.4); g.gain.setValueAtTime(0.9, t + dur - 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);

@@ -5,9 +5,9 @@ import { HUD } from './HUD';
 import { TouchControls } from './TouchControls';
 import { IosTip } from './IosTip';
 
-interface Props { session: Session; settings: Settings; onExit: () => void; onRetrySolo?: () => void }
+interface Props { session: Session; settings: Settings; onExit: () => void; onRetrySolo?: () => void; onSettings: (s: Settings) => void }
 
-export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
+export function GameView({ session, settings, onExit, onRetrySolo, onSettings }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Game | null>(null);
   const [hud, setHud] = useState<HudState | null>(null);
@@ -31,6 +31,8 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  useEffect(() => { gameRef.current?.applySettings(settings); }, [settings]);
+
   const shown = hud && mPaused ? { ...hud, locked: false } : hud;
   return (
     <div className="game">
@@ -39,7 +41,7 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
       {shown && (
         <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={onRetrySolo}
           onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
-          code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} />
+          code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} settings={settings} onSettings={onSettings} />
       )}
       {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => { pausedAt.current = performance.now(); setMPaused(true); }} onIosTip={() => setIosTip(true)} />}
       {iosTip && <IosTip onClose={() => setIosTip(false)} />}

@@ -4,10 +4,12 @@ import { PLAYER_COLORS } from '../game/types';
 import { NOTES } from '../game/story';
 import { CONTROLS } from './Menu';
 import { ICONS, Icon } from './TouchControls';
+import { SettingsPanel } from './SettingsPanel';
+import type { Settings } from '../game/Game';
 
 interface Props {
   s: HudState; onResume: () => void; onExit: () => void; onRetry?: () => void; onSkip: () => void; onReadNote: (n: number) => void;
-  code: string; trailer: boolean;
+  code: string; trailer: boolean; settings: Settings; onSettings: (s: Settings) => void;
 }
 
 // ek çizgi ikonlar
@@ -46,8 +48,9 @@ function parsePrompt(p: string) {
   return { hold, key, text: text.charAt(0).toLocaleUpperCase('tr-TR') + text.slice(1) };
 }
 
-export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, trailer }: Props) {
+export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, trailer, settings, onSettings }: Props) {
   const [zoneShown, setZoneShown] = useState('');
+  const [showSet, setShowSet] = useState(false);
   const zoneRef = useRef('');
   useEffect(() => {
     if (s.zone && s.zone !== zoneRef.current) {
@@ -219,7 +222,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       {s.downed && (
         <div className="downed">
           <div className="big">{s.downed.wipe ? 'BAYILDIN' : 'YARALANDIN'}</div>
-          <div>{s.downed.wipe ? 'Herkes yerde...' : `Bir arkadaşın seni kaldırabilir · ${Math.ceil(s.downed.bleed)} sn sonra kendine gelirsin`}</div>
+          <div>{s.downed.wipe ? 'Herkes yerde...' : <>Sürünerek arkadaşlarına ulaş — seni kaldırabilirler<br /><small>{Math.ceil(s.downed.bleed)} sn sonra kendine gelirsin</small></>}</div>
         </div>
       )}
 
@@ -243,12 +246,25 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       )}
 
       {paused && (
-        <div className="center-overlay pause" onClick={onResume}>
-          <div className="big">DURAKLATILDI</div>
-          {code && <div className="hint">Oda kodu: <b>{code}</b></div>}
-          <div className="resume-btn">▶ Devam etmek için {s.touch ? 'dokun' : 'tıkla'}</div>
-          {!s.touch && <div className="controls-grid mini">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
-          <div className="menu-buttons"><button onClick={(e) => { e.stopPropagation(); onExit(); }}>ANA MENÜYE DÖN</button></div>
+        <div className="center-overlay pause" onClick={showSet ? undefined : onResume}>
+          {showSet ? (
+            <div className="pause-set" onClick={(e) => e.stopPropagation()}>
+              <h3>AYARLAR</h3>
+              <SettingsPanel settings={settings} onChange={onSettings} inGame />
+              <div className="menu-buttons"><button onClick={() => setShowSet(false)}>GERİ</button></div>
+            </div>
+          ) : (
+            <>
+              <div className="big">DURAKLATILDI</div>
+              {code && <div className="hint">Oda kodu: <b>{code}</b></div>}
+              <div className="resume-btn">▶ Devam etmek için {s.touch ? 'dokun' : 'tıkla'}</div>
+              {!s.touch && <div className="controls-grid mini">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+              <div className="menu-buttons">
+                <button onClick={(e) => { e.stopPropagation(); setShowSet(true); }}>AYARLAR</button>
+                <button onClick={(e) => { e.stopPropagation(); onExit(); }}>ANA MENÜYE DÖN</button>
+              </div>
+            </>
+          )}
         </div>
       )}
       <div className="vignette-fear" style={{ opacity: Math.max(s.fear * 0.5, (100 - s.sanity) / 200) }} />

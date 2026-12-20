@@ -3,6 +3,7 @@ import type { Settings } from '../game/Game';
 import { CHARACTERS } from '../game/characters';
 import { MenuScene } from '../engine/menuScene';
 import { CharacterSelect } from './CharacterSelect';
+import { SettingsPanel } from './SettingsPanel';
 import { enterFullscreen, isFullscreen, toggleFullscreen } from './fullscreen';
 import { IosTip } from './IosTip';
 import { ICONS, Icon } from './TouchControls';
@@ -74,7 +75,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
         </nav>
         <div className="player-chip" onClick={() => setPanel('char')}>
           <span className="char-swatch" style={{ background: `linear-gradient(135deg, ${ch.cloth}, ${ch.accent})` }} />
-          <div><b>{settings.name || 'İsimsiz'}</b><small>{ch.name}</small></div>
+          <div><b>{settings.name || 'Adını gir'}</b><small>{ch.name}</small></div>
         </div>
         <div className="m-foot">v0.4 · kulaklık önerilir</div>
       </div>
@@ -85,7 +86,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
           {panel === 'play' && (
             <div className="play">
               <h3>OYNA</h3>
-              <label className="field"><span>Oyuncu adı</span><input value={settings.name} maxLength={18} onChange={(e) => set('name', e.target.value)} /></label>
+              <label className={`field name-field2 ${settings.name.trim() ? '' : 'need'}`}><span>Adın</span><input value={settings.name} maxLength={18} placeholder="Oyunda görünecek adını yaz" autoFocus={!settings.name} onChange={(e) => set('name', e.target.value)} />{!settings.name.trim() && <small>Oynamak için önce adını yazmalısın</small>}</label>
               <div className="play-grid">
                 <button className="big-btn primary" disabled={busy || !settings.name.trim()} onClick={go(onCreate)}>
                   <b>ODA OLUŞTUR</b><small>Arkadaşlarına kod gönder</small>
@@ -95,8 +96,8 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
                     onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && code.length === 5 && onJoin(code)} />
                   <button className="big-btn" disabled={busy || code.length !== 5 || !settings.name.trim()} onClick={go(() => onJoin(code))}><b>KATIL</b></button>
                 </div>
-                <button className="big-btn" onClick={go(() => onSolo(true))}><b>BOT İLE OYNA</b><small>Bot seni takip eder ve kurtarır</small></button>
-                <button className="big-btn" onClick={go(() => onSolo(false))}><b>YALNIZ OYNA</b><small>Sadece sen ve o</small></button>
+                <button className="big-btn" disabled={!settings.name.trim()} onClick={go(() => onSolo(true))}><b>BOT İLE OYNA</b><small>Bot seni takip eder ve kurtarır</small></button>
+                <button className="big-btn" disabled={!settings.name.trim()} onClick={go(() => onSolo(false))}><b>YALNIZ OYNA</b><small>Sadece sen ve o</small></button>
               </div>
               {busy && <div className="hint blink">Sinyal aranıyor...</div>}
               {error && <div className="error">{error}</div>}
@@ -127,20 +128,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
           {panel === 'settings' && (
             <div className="settings">
               <h3>AYARLAR</h3>
-              <label>Parlaklık <input type="range" min={0.6} max={1.8} step={0.05} value={settings.brightness} onChange={(e) => set('brightness', +e.target.value)} /><b>{Math.round(settings.brightness * 100)}%</b></label>
-              <label>Fare hassasiyeti <input type="range" min={0.2} max={3} step={0.05} value={settings.sens} onChange={(e) => set('sens', +e.target.value)} /><b>{settings.sens.toFixed(2)}</b></label>
-              <label>Ses <input type="range" min={0} max={1} step={0.05} value={settings.volume} onChange={(e) => set('volume', +e.target.value)} /><b>{Math.round(settings.volume * 100)}%</b></label>
-              <label>Grafik kalitesi <input type="range" min={0.5} max={2} step={0.25} value={settings.quality} onChange={(e) => set('quality', +e.target.value)} /><b>{settings.quality}x</b></label>
-              <div className="toggles">
-                {([['guide', 'Sabit hedef işaretçisi (sigorta kutusu, jeneratör, asansör)'], ['tutorial', 'Eğitim ipuçları'], ['intro', 'Başlangıç sinematiği'], ['shadows', 'Fener gölgeleri']] as const).map(([k, l]) => (
-                  <label key={k} className="toggle"><input type="checkbox" checked={settings[k]} onChange={(e) => set(k, e.target.checked)} /><span className="sw" />{l}</label>
-                ))}
-                <label className="toggle"><input type="checkbox" checked={settings.mic} onChange={async (e) => {
-                  const on = e.target.checked;
-                  if (on) { try { const s = await navigator.mediaDevices.getUserMedia({ audio: true }); s.getTracks().forEach((t) => t.stop()); } catch { alert('Mikrofon izni reddedildi.'); return; } }
-                  set('mic', on);
-                }} /><span className="sw" />Mikrofon / telsiz (V basılı)</label>
-              </div>
+              <SettingsPanel settings={settings} onChange={setSettings} />
             </div>
           )}
         </div>

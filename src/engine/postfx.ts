@@ -4,14 +4,15 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 
 const HorrorShader = {
   uniforms: {
     tDiffuse: { value: null },
     uTime: { value: 0 },
-    uGrain: { value: 0.035 },
+    uGrain: { value: 0.012 },
     uVignette: { value: 0.9 },
-    uAberration: { value: 0.0012 },
+    uAberration: { value: 0.0004 },
     uFear: { value: 0 },
     uFlash: { value: 0 },
     uFlashColor: { value: new THREE.Color(1, 1, 1) },
@@ -41,16 +42,15 @@ const HorrorShader = {
         uv += (vec2(rand(vec2(uTime)), rand(vec2(uTime * 1.3))) - 0.5) * 0.02 * uGlitch;
       }
       vec2 dir = uv - 0.5;
-      float ab = uAberration * (1.0 + uFear * 3.0) + uGlitch * 0.02;
+      float ab = uAberration * (1.0 + uFear * 1.5) + uGlitch * 0.02;
       vec3 col;
       col.r = texture2D(tDiffuse, uv + dir * ab).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - dir * ab).b;
       float n = rand(uv * vec2(1920.0, 1080.0) + fract(uTime * 13.7)) - 0.5;
-      col += n * (uGrain + uFear * 0.04 + uGlitch * 0.2);
-      col *= 0.985 + 0.015 * sin(uv.y * 900.0 + uTime * 30.0);
+      col += n * (uGrain + uFear * 0.015 + uGlitch * 0.2);
       float v = smoothstep(0.95, 0.25, length(dir) * uVignette * (1.0 + uFear * 0.3 + uDown * 0.8));
-      col *= mix(0.45, 1.0, v);
+      col *= mix(0.62, 1.0, v);
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(col, vec3(l * 1.3, l * 0.25, l * 0.2), uDown * 0.85);
       if (uGlitch > 0.5 && rand(vec2(floor(uTime * 20.0))) > 0.8) col = vec3(1.0) - col; // negatif flaş
@@ -71,7 +71,10 @@ export class PostFX {
   composer: EffectComposer;
   pass: ShaderPass;
   bloom: UnrealBloomPass;
+  fxaa: ShaderPass;
+  private renderer: THREE.WebGLRenderer;
   constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera) {
+    this.renderer = renderer;
     this.composer = new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
     const s = renderer.getSize(new THREE.Vector2());
@@ -80,8 +83,15 @@ export class PostFX {
     this.pass = new ShaderPass(HorrorShader);
     this.composer.addPass(this.pass);
     this.composer.addPass(new OutputPass());
+    this.fxaa = new ShaderPass(FXAAShader);
+    this.composer.addPass(this.fxaa);
+    this.updateFxaa(s.x, s.y);
   }
-  setSize(w: number, h: number) { this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); }
+  private updateFxaa(w: number, h: number) {
+    const pr = this.renderer.getPixelRatio();
+    (this.fxaa.material.uniforms.resolution.value as THREE.Vector2).set(1 / (w * pr), 1 / (h * pr));
+  }
+  setSize(w: number, h: number) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); this.updateFxaa(w, h); }
   set(name: FxUniform, v: number) { this.pass.uniforms[name].value = v; }
   flashColor(r: number, g: number, b: number) { (this.pass.uniforms.uFlashColor.value as THREE.Color).setRGB(r, g, b); }
   render() { this.composer.render(); }

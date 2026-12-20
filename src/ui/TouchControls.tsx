@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
+import { memo, useEffect, useRef, useState, type CSSProperties, type ReactElement } from 'react';
 import type { Action, Game, HudState } from '../game/Game';
 import { toggleFullscreen } from './fullscreen';
 
@@ -21,6 +21,29 @@ export const ICONS = {
 export const Icon = ({ d }: { d: ReactElement }) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">{d}</svg>;
 
 const R = 54; // joystick yarıçapı
+
+interface TBProps { game: Game | null; a: Action; icon: ReactElement; label: string; cls?: string; hold?: boolean; on?: boolean; style?: CSSProperties }
+/** Modül düzeyinde: React her güncellemede DOM düğümünü yeniden yaratmaz, dokunuşlar kaybolmaz */
+const TB = memo(function TB({ game, a, icon, label, cls = '', hold = false, on = false, style }: TBProps) {
+  const held = useRef(false);
+  const down = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.preventDefault(); e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    e.currentTarget.classList.add('press');
+    held.current = true;
+    game?.press(a);
+    if (!hold) { held.current = false; setTimeout(() => game?.release(a), 60); }
+  };
+  const up = (e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation(); e.currentTarget.classList.remove('press');
+    if (hold && held.current) { held.current = false; game?.release(a); }
+  };
+  return (
+    <button className={`tb ${cls} ${on ? 'on' : ''}`} style={style} onPointerDown={down} onPointerUp={up} onPointerCancel={up} onContextMenu={(e) => e.preventDefault()}>
+      <Icon d={icon} />{label && <span>{label}</span>}
+    </button>
+  );
+});
 
 export function TouchControls({ game, s, onPause, onIosTip }: Props) {
   const stick = useRef<{ id: number; x: number; y: number } | null>(null);
@@ -57,15 +80,6 @@ export function TouchControls({ game, s, onPause, onIosTip }: Props) {
     return () => { el.removeEventListener('pointerdown', down); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); };
   }, [game]);
 
-  const Btn = ({ a, icon, label, cls = '', hold = false, on = false, style }: { a: Action; icon: ReactElement; label: string; cls?: string; hold?: boolean; on?: boolean; style?: CSSProperties }) => (
-    <button className={`tb ${cls} ${on ? 'on' : ''}`} style={style}
-      onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); e.currentTarget.classList.add('press'); game?.press(a); if (!hold) setTimeout(() => game?.release(a), 80); }}
-      onPointerUp={(e) => { e.stopPropagation(); e.currentTarget.classList.remove('press'); if (hold) game?.release(a); }}
-      onPointerLeave={(e) => { e.currentTarget.classList.remove('press'); if (hold) game?.release(a); }}>
-      <Icon d={icon} />{label && <span>{label}</span>}
-    </button>
-  );
-
   // ana butonun (sağ alt) etrafında yay konumu
   const pos = (deg: number, r: number): CSSProperties => {
     const a = deg * Math.PI / 180;
@@ -93,17 +107,17 @@ export function TouchControls({ game, s, onPause, onIosTip }: Props) {
       <div className="tb-top">
         <button className="tb mini" onPointerDown={(e) => { e.stopPropagation(); if (toggleFullscreen() === 'ios') onIosTip(); }}><Icon d={ICONS.full} /></button>
         <button className="tb mini" onPointerDown={(e) => { e.stopPropagation(); game?.press('journal'); setTimeout(() => game?.release('journal'), 60); }}><Icon d={ICONS.book} /></button>
-        {s.voice && <Btn a="talk" icon={ICONS.radio} label="" cls="mini" hold />}
-        <button className="tb mini" onPointerDown={(e) => { e.stopPropagation(); onPause(); }}><Icon d={ICONS.pause} /></button>
+        {s.voice && <TB game={game} a="talk" icon={ICONS.radio} label="" cls="mini" hold />}
+        <button className="tb mini" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onPause(); }}><Icon d={ICONS.pause} /></button>
       </div>
 
       {!s.journal && (
         <div className="tb-cluster">
           {s.hidden
-            ? <Btn a="breath" icon={ICONS.lungs} label={s.hidden.holding ? 'TUTUYOR' : 'NEFES TUT'} cls={`primary breath ${s.hidden.danger > 0.3 ? 'alert' : ''}`} hold on={s.hidden.holding} />
-            : <Btn a="interact" icon={ICONS.hand} label={s.progress > 0 ? `${Math.round(s.progress * 100)}%` : 'ETKİLEŞ'} cls={`primary ${s.prompt ? 'ready' : ''}`} hold />}
-          {s.hidden && <Btn a="interact" icon={ICONS.hand} label="ÇIK" style={pos(180, 100)} />}
-          {secondary.map((b, i) => <Btn key={b.a} a={b.a} icon={b.icon} label={b.label} hold={b.hold} on={b.on} cls={b.cls} style={pos(angles[i], radii[i])} />)}
+            ? <TB game={game} a="breath" icon={ICONS.lungs} label={s.hidden.holding ? 'TUTUYOR' : 'NEFES TUT'} cls={`primary breath ${s.hidden.danger > 0.3 ? 'alert' : ''}`} hold on={s.hidden.holding} />
+            : <TB game={game} a="interact" icon={ICONS.hand} label={s.progress > 0 ? `${Math.round(s.progress * 100)}%` : 'ETKİLEŞ'} cls={`primary ${s.prompt ? 'ready' : ''}`} hold />}
+          {s.hidden && <TB game={game} a="interact" icon={ICONS.hand} label="ÇIK" style={pos(180, 100)} />}
+          {secondary.map((b, i) => <TB game={game} key={b.a} a={b.a} icon={b.icon} label={b.label} hold={b.hold} on={b.on} cls={b.cls} style={pos(angles[i], radii[i])} />)}
           {s.progress > 0 && <svg className="prog-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" style={{ strokeDashoffset: 289 * (1 - s.progress) }} /></svg>}
         </div>
       )}

@@ -149,7 +149,8 @@ export function buildMonster(): MonsterModel {
     const sock = new THREE.Mesh(sph(0.03 * s, 10, 8), dark); sock.scale.set(1.3, 0.8, 0.5); sock.position.set(x, y, 0.128 - Math.abs(x) * 0.25); head.add(sock);
     const pinE = new THREE.Mesh(sph(0.006 * s, 6, 4), pin); pinE.position.set(x, y, 0.135 - Math.abs(x) * 0.25); head.add(pinE);
   }
-  const eyeLight = new THREE.PointLight('#ffd8a0', 0.3, 2.5, 2); eyeLight.position.set(0, -0.05, 0.45); head.add(eyeLight);
+  // ışık yerine yalnızca parlayan malzeme kullanılır (performans); arayüz uyumu için sahte ışık nesnesi
+  const eyeLight = new THREE.PointLight('#ffd8a0', 0, 0); eyeLight.visible = false;
 
   let phase = 0, snap = 0, snapT = 0, tilt = 0;
   return {

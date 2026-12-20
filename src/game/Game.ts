@@ -161,6 +161,7 @@ export class Game {
   private alarmRoomLocal = ''; private alarmUntilLocal = 0;
 
   private cine: CinematicPlayer | null = null;
+  private pr = 1; private maxPr = 1; private fpsFrames = 0; private fpsTime = 0;
   private endingStarted = false; private endingCine = false; private endingDone = false;
   private spawnPos = { x: 0, z: 0 };
   private cineHud: HudState['cine'] = null;
@@ -183,7 +184,9 @@ export class Game {
     if (this.touch) this.locked = true;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, this.touch ? Math.min(1, settings.quality) : settings.quality));
+    this.maxPr = Math.min(window.devicePixelRatio || 1, this.touch ? 1.6 : Math.max(1, settings.quality));
+    this.pr = Math.min(this.maxPr, this.touch ? 1.25 : this.maxPr);
+    this.renderer.setPixelRatio(this.pr);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.2 * settings.brightness;
@@ -637,8 +640,18 @@ export class Game {
   private loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const rawDt = this.clock.getDelta();
+    const dt = Math.min(0.05, rawDt);
     const t = this.clock.elapsedTime;
+    // uyarlanabilir çözünürlük: FPS düşerse netliği biraz azalt, yükselirse geri artır
+    this.fpsFrames++; this.fpsTime += rawDt;
+    if (this.fpsTime > 2) {
+      const fps = this.fpsFrames / this.fpsTime; this.fpsFrames = 0; this.fpsTime = 0;
+      let np = this.pr;
+      if (fps < 32 && this.pr > 0.7) np = Math.max(0.7, this.pr - 0.15);
+      else if (fps > 56 && this.pr < this.maxPr) np = Math.min(this.maxPr, this.pr + 0.1);
+      if (np !== this.pr) { this.pr = np; this.renderer.setPixelRatio(np); this.fx.setSize(this.container.clientWidth, this.container.clientHeight); }
+    }
     this.sim?.tick(dt);
     this.update(dt, t);
     this.fx.render();
@@ -823,7 +836,16 @@ export class Game {
     const md = Math.hypot(this.monsterNet.x - this.pos.x, this.monsterNet.z - this.pos.z);
     if (this.flOn && md < 7) flick *= Math.random() < (7 - md) * 0.04 ? 0.15 : 1;
     const batK = 0.55 + 0.45 * Math.min(1, this.battery / 30);
-    this.flash.intensity = this.flOn ? 36 * flick * batK : 0;
+    // yakın duvarda göz alan beyaz lekeyi önle: öndeki duvar yaklaştıkça feneri kıs
+    let wallD = 4;
+    if (this.flOn) {
+      const ld0 = this.lookDir();
+      for (let d = 0.3; d < 4; d += 0.2) { const c = toCell(this.pos.x + ld0.x * d, this.pos.z + ld0.z * d); if (isSolid(c.cx, c.cz, w.doors)) { wallD = d; break; } }
+      const floorD = ld0.y < -0.05 ? this.eye / -ld0.y : 99;
+      wallD = Math.min(wallD, floorD);
+    }
+    const nearK = Math.max(0.3, Math.min(1, wallD / 2.6));
+    this.flash.intensity = this.flOn ? 30 * flick * batK * nearK : 0;
     this.flash.distance = 30 * batK;
     this.hands.group.visible = hasFl && !this.downed && !this.js && !this.hiddenIn;
     this.hands.group.position.set(0.2 + Math.cos(this.bob) * 0.008, -0.2 + Math.sin(this.bob * 2) * 0.01 - (this.charging ? 0.05 : 0), -0.38);
@@ -951,7 +973,7 @@ export class Game {
     this.fx.set('uDown', this.downed && !this.js ? 1 : 0);
 
     this.hudTimer -= dt;
-    if (this.hudTimer <= 0) { this.hudTimer = 0.05; this.emitHud(tgt?.text ?? null, danger, obj); }
+    if (this.hudTimer <= 0) { this.hudTimer = this.touch ? 0.1 : 0.066; this.emitHud(tgt?.text ?? null, danger, obj); }
   }
 
   // ---------------------------------------------------------------- akıl & halüsinasyonlar

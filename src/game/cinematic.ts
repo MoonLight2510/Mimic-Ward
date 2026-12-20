@@ -90,15 +90,12 @@ export class CinematicPlayer {
     const fadeIn = Math.min(1, this.t / 0.5), fadeOut = Math.min(1, (s.dur - this.t) / 0.5);
     let title = s.title ?? null;
     if (s.type && title) title = title.slice(0, Math.ceil(title.length * Math.min(1, k * 1.8)));
-    let lids = 0;
-    if (s.lids) {
-      const base = s.lids[0] + (s.lids[1] - s.lids[0]) * Math.min(1, k * 1.3);
-      const blink = (k > 0.3 && k < 0.38) || (k > 0.55 && k < 0.6) ? 0.9 : 0;
-      lids = Math.max(base, blink);
-    }
+    // göz kırpma kapalı: yerine yumuşak kararma/aydınlanma
+    const lids = 0;
+    const lidFade = s.lids ? Math.max(0, (s.lids[0] + (s.lids[1] - s.lids[0]) * Math.min(1, k * 1.2)) * 0.85) : 0;
     return {
       shot: s, index: this.i, t: k, cam, monster, caption: s.caption ?? null, title, sub: s.sub ?? null,
-      black: s.black ? 1 : 1 - Math.min(fadeIn, fadeOut), lids,
+      black: s.black ? 1 : Math.max(1 - Math.min(fadeIn, fadeOut), lidFade), lids,
       glitch: (s.glitch ?? 0) * (0.5 + Math.random() * 0.5),
       flash: s.flash && Math.floor(this.t * 14) % 2 === 0 ? 0.6 : 0, started,
       door3: s.door3 ? s.door3[0] + (s.door3[1] - s.door3[0]) * e : null,

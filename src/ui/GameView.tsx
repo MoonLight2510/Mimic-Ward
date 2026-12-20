@@ -14,6 +14,7 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
   const [err, setErr] = useState('');
   const [mPaused, setMPaused] = useState(false);
   const [iosTip, setIosTip] = useState(false);
+  const pausedAt = useRef(0);
 
   useEffect(() => {
     let g: Game | null = null;
@@ -36,11 +37,11 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
       <div ref={ref} className="game-canvas" />
       {err && <div className="center-overlay"><div className="error">{err}</div><button onClick={onExit}>MENÜ</button></div>}
       {shown && (
-        <HUD s={shown} onResume={() => { setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={onRetrySolo}
+        <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={onRetrySolo}
           onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
           code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} />
       )}
-      {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => setMPaused(true)} onIosTip={() => setIosTip(true)} />}
+      {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => { pausedAt.current = performance.now(); setMPaused(true); }} onIosTip={() => setIosTip(true)} />}
       {iosTip && <IosTip onClose={() => setIosTip(false)} />}
       {hud?.touch && hud.cine && <div className="touch-skip" onPointerDown={() => gameRef.current?.skipCinematic()} />}
       {hud?.touch && (hud.note || hud.file) && <div className="touch-skip" onPointerDown={() => gameRef.current?.press('interact')} />}

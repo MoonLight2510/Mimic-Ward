@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CELL, EMERGENCY, FIXTURES, H, MAP, SIGNS, W, WALL_H, cellAt, cellCenter, isDoor, type DoorId } from '../game/map';
 import type { CSub, Interactable } from '../game/interactables';
 import { distanceField } from '../game/pathfinding';
@@ -89,6 +90,7 @@ export function buildLevel(items: Interactable[]): Level {
       const p = new THREE.Mesh(box(CELL, WALL_H, 0.12), [metal, metal, metal, metal, dm, dm]);
       p.position.y = WALL_H / 2; p.name = 'P'; g.add(p);
     }
+    g.userData.dynamic = true;
     root.add(g);
     doors[ch] = { mesh: g, open: 0 };
   }
@@ -219,12 +221,14 @@ export function buildLevel(items: Interactable[]): Level {
       const builder = { nightstand, desk, chest, cabinet }[it.sub!];
       const { g, part } = builder();
       g.position.set(it.x, 0, it.z); g.rotation.y = it.face; root.add(g);
+      part.userData.dynamic = true;
       containers.set(it.id, { part, sub: it.sub!, open: 0 });
       const size: Record<CSub, [number, number]> = { nightstand: [0.5, 0.45], desk: [1.2, 0.6], chest: [0.86, 0.52], cabinet: [0.52, 0.62] };
       addColRot(it.x, it.z, size[it.sub!][0], size[it.sub!][1], it.face);
     } else if (it.kind === 'locker') {
       const { g, door } = locker();
       g.position.set(it.x, 0, it.z); g.rotation.y = it.face; root.add(g);
+      door.userData.dynamic = true;
       lockers.set(it.id, { door, open: 0 });
       addColRot(it.x, it.z, 0.64, 0.58, it.face);
     }
@@ -289,7 +293,7 @@ export function buildLevel(items: Interactable[]): Level {
       }
       default: continue;
     }
-    g.name = it.id; root.add(g);
+    g.name = it.id; g.userData.dynamic = true; root.add(g);
   }
 
   // ---- tavan lambaları ----
@@ -436,5 +440,51 @@ export function buildLevel(items: Interactable[]): Level {
   const eFloor = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 3, CELL), new THREE.MeshStandardMaterial({ color: '#2a2a2a', metalness: 0.8, roughness: 0.4 }));
   eFloor.rotation.x = -Math.PI / 2; eFloor.position.set(ec.x, 0.015, ec.z); root.add(eFloor);
 
+  mergeStatic(root);
   return { root, colliders, doors, fixtures, emergency, containers, lockers, glowMats, wallMat: wallMats[0] };
+}
+
+/**
+ * Hareket etmeyen tüm meshleri malzeme + bölge (15 m) bazında birleştir.
+ * Binlerce çizim çağrısını birkaç yüze indirir (özellikle mobilde büyük FPS kazancı).
+ */
+function mergeStatic(root: THREE.Group) {
+  root.updateMatrixWorld(true);
+  const CH = 15;
+  const buckets = new Map<string, { mat: THREE.Material; geos: THREE.BufferGeometry[]; meshes: THREE.Mesh[] }>();
+  const visit = (o: THREE.Object3D) => {
+    if (o.userData.dynamic) return;
+    for (const c of [...o.children]) visit(c);
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || (m as unknown as THREE.InstancedMesh).isInstancedMesh || Array.isArray(m.material)) return;
+    const mat = m.material as THREE.Material;
+    const wp = new THREE.Vector3(); m.getWorldPosition(wp);
+    const key = `${mat.uuid}|${Math.floor(wp.x / CH)}|${Math.floor(wp.z / CH)}`;
+    let b = buckets.get(key);
+    if (!b) { b = { mat, geos: [], meshes: [] }; buckets.set(key, b); }
+    let g = m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    if (g.index) g = g.toNonIndexed();
+    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    if (!g.attributes.uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
+    if (!g.attributes.normal) g.computeVertexNormals();
+    b.geos.push(g); b.meshes.push(m);
+  };
+  visit(root);
+  let merged = 0, removed = 0;
+  for (const b of buckets.values()) {
+    if (b.meshes.length < 2) { b.geos.forEach((g) => g.dispose()); continue; }
+    const geo = mergeGeometries(b.geos, false);
+    b.geos.forEach((g) => g.dispose());
+    if (!geo) continue;
+    const mesh = new THREE.Mesh(geo, b.mat);
+    mesh.renderOrder = b.meshes[0].renderOrder;
+    root.add(mesh);
+    for (const m of b.meshes) { m.parent?.remove(m); removed++; }
+    merged++;
+  }
+  // boşalan grupları temizle
+  const prune = (o: THREE.Object3D) => { for (const c of [...o.children]) prune(c); if (o !== root && o.type === 'Group' && o.children.length === 0 && !o.userData.dynamic) o.parent?.remove(o); };
+  prune(root);
+  if (import.meta.env.DEV) console.info(`[level] ${removed} mesh → ${merged} birleşik mesh`);
 }

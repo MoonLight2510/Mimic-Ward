@@ -155,6 +155,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       )}
 
       {s.jumpscare && <div className="js-overlay" />}
+      {s.jsBlood && <div className="js-blood"><div className="crack" /></div>}
       {s.downed && (
         <div className="downed">
           <div className="big">{s.downed.wipe ? 'BAYILDIN' : 'YARALANDIN'}</div>

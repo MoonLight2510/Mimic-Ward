@@ -290,14 +290,12 @@ export class AudioEngine {
     const trem = c.createOscillator(); trem.frequency.value = 31; const tg = c.createGain(); tg.gain.value = 0.7; trem.connect(tg).connect(sg.gain); trem.start(t); trem.stop(t + 1.7);
     sc.connect(sbp).connect(sg).connect(out); sc.start(t); sc.stop(t + 1.7);
     for (const f of [187, 431, 977, 1543, 2711, 3907]) this.tone(out, t, 'sine', f, f * 0.96, 2.4, 0.14);
-    // 4) kulak çınlaması
-    this.tinnitus(t + 1.6, 3.5);
     setTimeout(() => out.disconnect(), 6000);
   }
 
-  tinnitus(at = this.now, dur = 3) {
+  tinnitus(at = this.now, dur = 3, vol = 0.015) {
     const o = this.ctx.createOscillator(); o.frequency.value = 3900 + Math.random() * 400;
-    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.06, at + 0.3); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(vol, at + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, at + dur);
     o.connect(g).connect(this.sfx); o.start(at); o.stop(at + dur + 0.1);
   }
 
@@ -508,6 +506,39 @@ export class AudioEngine {
   }
 
   // ================= OYUN SESLERİ =================
+  /** Ani sessizlik: ana sesi kısa süre neredeyse kapat */
+  duck(sec: number) {
+    const g = this.master.gain, t = this.now, v = g.value;
+    g.cancelScheduledValues(t); g.setValueAtTime(v, t); g.linearRampToValueAtTime(v * 0.03, t + 0.04);
+    g.setValueAtTime(v * 0.03, t + sec); g.linearRampToValueAtTime(v, t + sec + 0.02);
+  }
+  /** İkinci atak: çok katmanlı kısa çığlık + metal darbe + kurban yüzlerinin bağırışı */
+  secondShriek() {
+    const t = this.now; const c = this.ctx;
+    this.tone(this.sfx, t, 'sine', 110, 25, 1.2, 1.0);
+    this.burst(this.sfx, t, 0.25, 'lowpass', 1200, 1.0);
+    const dist = c.createWaveShaper(); const curve = new Float32Array(1024);
+    for (let i = 0; i < 1024; i++) { const x = i / 512 - 1; curve[i] = Math.tanh(x * 10); }
+    dist.curve = curve;
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + 0.01); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+    dist.connect(g).connect(this.sfx);
+    for (const [f, vib] of [[880, 31], [1320, 23], [1975, 37], [660, 17], [2637, 41]]) {
+      const o = c.createOscillator(); o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * 1.5, t); o.frequency.exponentialRampToValueAtTime(f * 0.6, t + 1.0);
+      const l = c.createOscillator(); l.frequency.value = vib; const lg = c.createGain(); lg.gain.value = f * 0.12; l.connect(lg).connect(o.frequency); l.start(t); l.stop(t + 1.1);
+      const og = c.createGain(); og.gain.value = 0.15; o.connect(og).connect(dist); o.start(t); o.stop(t + 1.1);
+    }
+    for (const f of [233, 517, 1109, 2203]) this.tone(this.sfx, t, 'sine', f, f * 0.95, 1.4, 0.12);
+    // kurban yüzleri: insan sesine benzer kısa çığlıklar
+    for (let i = 0; i < 3; i++) {
+      const st = t + 0.05 + i * 0.07; const o = c.createOscillator(); o.type = 'sawtooth'; const base = 380 + i * 140;
+      o.frequency.setValueAtTime(base, st); o.frequency.linearRampToValueAtTime(base * 1.4, st + 0.3); o.frequency.linearRampToValueAtTime(base * 0.8, st + 0.8);
+      const gg = c.createGain(); gg.gain.setValueAtTime(0.0001, st); gg.gain.exponentialRampToValueAtTime(0.18, st + 0.05); gg.gain.exponentialRampToValueAtTime(0.0001, st + 0.9);
+      const pan = c.createStereoPanner(); pan.pan.value = (i - 1) * 0.8;
+      for (const [ff, q] of [[800, 7], [1200, 9], [2600, 11]]) { const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = ff; bp.Q.value = q; o.connect(bp).connect(gg); }
+      gg.connect(pan).connect(this.sfx); o.start(st); o.stop(st + 1);
+    }
+  }
   rumble(dur = 3) {
     const t = this.now; const s = this.noiseSrc(true); const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
     const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.9, t + 0.4); g.gain.setValueAtTime(0.9, t + dur - 0.5); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -530,7 +561,7 @@ export class AudioEngine {
     this.burst(this.sfx, t, 0.35, 'lowpass', 3500, 1.0);
     this.tone(this.sfx, t, 'sine', 160, 40, 0.4, 1.0);
     this.burst(this.sfx, t + 0.05, 1.2, 'bandpass', 900, 0.15, 0.5);
-    this.tinnitus(t + 0.1, 1.5);
+    this.tinnitus(t + 0.1, 0.6, 0.008);
   }
   remoteShot(x: number, z: number) { const p = this.panner(x, 1.5, z, 8); const t = this.now; this.burst(p, t, 0.3, 'lowpass', 2500, 1); this.tone(p, t, 'sine', 140, 40, 0.4, 0.8); setTimeout(() => p.disconnect(), 1500); }
   monsterShriek(x: number, z: number) {

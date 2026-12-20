@@ -3,6 +3,7 @@ import { Game, type HudState, type Settings } from '../game/Game';
 import type { Session } from './App';
 import { HUD } from './HUD';
 import { TouchControls } from './TouchControls';
+import { IosTip } from './IosTip';
 
 interface Props { session: Session; settings: Settings; onExit: () => void; onRetrySolo?: () => void }
 
@@ -12,6 +13,7 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
   const [hud, setHud] = useState<HudState | null>(null);
   const [err, setErr] = useState('');
   const [mPaused, setMPaused] = useState(false);
+  const [iosTip, setIosTip] = useState(false);
 
   useEffect(() => {
     let g: Game | null = null;
@@ -20,12 +22,11 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
         session.trailer ? 'trailer' : 'play', onExit);
       gameRef.current = g;
       (window as any).__game = g;
-      if (g.touch && !session.trailer) document.documentElement.requestFullscreen?.().catch(() => {});
     } catch (e: any) {
       console.error(e);
       setErr(`Oyun başlatılamadı (WebGL destekleniyor mu?): ${e?.message ?? e}`);
     }
-    return () => { g?.dispose(); gameRef.current = null; if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {}); };
+    return () => { g?.dispose(); gameRef.current = null; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -39,7 +40,8 @@ export function GameView({ session, settings, onExit, onRetrySolo }: Props) {
           onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
           code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} />
       )}
-      {hud?.touch && !hud.cine && !hud.ended && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => setMPaused(true)} />}
+      {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => setMPaused(true)} onIosTip={() => setIosTip(true)} />}
+      {iosTip && <IosTip onClose={() => setIosTip(false)} />}
       {hud?.touch && hud.cine && <div className="touch-skip" onPointerDown={() => gameRef.current?.skipCinematic()} />}
       {hud?.touch && (hud.note || hud.file) && <div className="touch-skip" onPointerDown={() => gameRef.current?.press('interact')} />}
       <div className="rotate-hint">📱 Telefonu yatay çevir</div>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="96" fill="#060708"/>
+  <path d="M256 92c-70 0-116 52-116 128 0 46 14 82 34 112l-8 86h180l-8-86c20-30 34-66 34-112 0-76-46-128-116-128z" fill="#c9c6b6"/>
+  <path d="M256 150v230" stroke="#3a0507" stroke-width="22"/>
+  <g fill="#e8dfc4"><path d="M244 200l-22 8 22 8z"/><path d="M244 240l-24 8 24 8z"/><path d="M244 280l-22 8 22 8z"/><path d="M268 220l22 8-22 8z"/><path d="M268 260l24 8-24 8z"/><path d="M268 300l22 8-22 8z"/></g>
+  <circle cx="210" cy="170" r="12" fill="#090303"/><circle cx="304" cy="164" r="9" fill="#090303"/>
+  <text x="256" y="470" text-anchor="middle" font-family="Impact, Arial Narrow, sans-serif" font-size="64" fill="#d2242a" letter-spacing="6">MIMIC</text>
+</svg>

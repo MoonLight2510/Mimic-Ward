@@ -3,6 +3,10 @@ import type { Settings } from '../game/Game';
 import { CHARACTERS } from '../game/characters';
 import { MenuScene } from '../engine/menuScene';
 import { CharacterSelect } from './CharacterSelect';
+import { enterFullscreen, isFullscreen, toggleFullscreen } from './fullscreen';
+import { IosTip } from './IosTip';
+import { ICONS, Icon } from './TouchControls';
+import { isTouchDevice } from '../game/Game';
 
 export const CONTROLS: [string, string][] = [
   ['W A S D', 'Hareket'], ['SHIFT', 'Koş (gürültülü)'], ['C', 'Çömel / sessiz'], ['FARE', 'Etrafa bak'],
@@ -27,6 +31,11 @@ interface Props {
 export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onSolo, onTrailer }: Props) {
   const [panel, setPanel] = useState<Panel>('');
   const [code, setCode] = useState('');
+  const [iosTip, setIosTip] = useState(false);
+  const [, force] = useState(0);
+  useEffect(() => { const f = () => force((n) => n + 1); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
+  /** Mobilde oyuna geçerken tam ekran (kullanıcı tıklaması içinde) */
+  const go = (fn: () => void) => () => { if (isTouchDevice()) enterFullscreen(); fn(); };
   const bg = useRef<HTMLDivElement>(null);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings({ ...settings, [k]: v });
   const ch = CHARACTERS[settings.char];
@@ -45,7 +54,9 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
   );
 
   return (
-    <div className="m-root">
+    <div className="m-root menu-root">
+      <button className="fs-btn" title="Tam ekran" onClick={() => { if (toggleFullscreen() === 'ios') setIosTip(true); }}><Icon d={ICONS.full} /><span>{isFullscreen() ? 'Çık' : 'Tam ekran'}</span></button>
+      {iosTip && <IosTip onClose={() => setIosTip(false)} />}
       <div className="m-bg" ref={bg} />
       <div className="m-shade" />
       <div className="m-left">
@@ -65,7 +76,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
           <span className="char-swatch" style={{ background: `linear-gradient(135deg, ${ch.cloth}, ${ch.accent})` }} />
           <div><b>{settings.name || 'İsimsiz'}</b><small>{ch.name}</small></div>
         </div>
-        <div className="m-foot">v0.3 · kulaklık önerilir</div>
+        <div className="m-foot">v0.4 · kulaklık önerilir</div>
       </div>
 
       {panel && (
@@ -76,16 +87,16 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
               <h3>OYNA</h3>
               <label className="field"><span>Oyuncu adı</span><input value={settings.name} maxLength={18} onChange={(e) => set('name', e.target.value)} /></label>
               <div className="play-grid">
-                <button className="big-btn primary" disabled={busy || !settings.name.trim()} onClick={onCreate}>
+                <button className="big-btn primary" disabled={busy || !settings.name.trim()} onClick={go(onCreate)}>
                   <b>ODA OLUŞTUR</b><small>Arkadaşlarına kod gönder</small>
                 </button>
                 <div className="join-box">
                   <input className="code-input" placeholder="KOD" value={code} maxLength={5}
                     onChange={(e) => setCode(e.target.value.toUpperCase())} onKeyDown={(e) => e.key === 'Enter' && code.length === 5 && onJoin(code)} />
-                  <button className="big-btn" disabled={busy || code.length !== 5 || !settings.name.trim()} onClick={() => onJoin(code)}><b>KATIL</b></button>
+                  <button className="big-btn" disabled={busy || code.length !== 5 || !settings.name.trim()} onClick={go(() => onJoin(code))}><b>KATIL</b></button>
                 </div>
-                <button className="big-btn" onClick={() => onSolo(true)}><b>BOT İLE OYNA</b><small>Bot seni takip eder ve kurtarır</small></button>
-                <button className="big-btn" onClick={() => onSolo(false)}><b>YALNIZ OYNA</b><small>Sadece sen ve o</small></button>
+                <button className="big-btn" onClick={go(() => onSolo(true))}><b>BOT İLE OYNA</b><small>Bot seni takip eder ve kurtarır</small></button>
+                <button className="big-btn" onClick={go(() => onSolo(false))}><b>YALNIZ OYNA</b><small>Sadece sen ve o</small></button>
               </div>
               {busy && <div className="hint blink">Sinyal aranıyor...</div>}
               {error && <div className="error">{error}</div>}

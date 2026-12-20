@@ -68,7 +68,9 @@ export function TouchControls({ game, s, onPause, onIosTip }: Props) {
         game?.setMove(dx / R, dy / R, run);
         setKnob({ bx: stick.current.x, by: stick.current.y, dx, dy, run });
       } else if (look.current?.id === e.pointerId) {
-        game?.look((e.clientX - look.current.x) * 1.7, (e.clientY - look.current.y) * 1.7);
+        const lx = e.clientX - look.current.x, ly = e.clientY - look.current.y;
+        const acc = 1.35 + Math.min(1.1, Math.hypot(lx, ly) * 0.045); // yavaş hareket = hassas, hızlı = geniş dönüş
+        game?.look(lx * acc, ly * acc * 0.85);
         look.current.x = e.clientX; look.current.y = e.clientY;
       }
     };
@@ -115,7 +117,7 @@ export function TouchControls({ game, s, onPause, onIosTip }: Props) {
         <div className="tb-cluster">
           {s.hidden
             ? <TB game={game} a="breath" icon={ICONS.lungs} label={s.hidden.holding ? 'TUTUYOR' : 'NEFES TUT'} cls={`primary breath ${s.hidden.danger > 0.3 ? 'alert' : ''}`} hold on={s.hidden.holding} />
-            : <TB game={game} a="interact" icon={ICONS.hand} label={s.progress > 0 ? `${Math.round(s.progress * 100)}%` : 'ETKİLEŞ'} cls={`primary ${s.prompt ? 'ready' : ''}`} hold />}
+            : <TB game={game} a="interact" icon={ICONS.hand} label={s.progress > 0 ? `${Math.round(s.progress * 100)}%` : (s.action ?? 'ETKİLEŞ')} cls={`primary ${s.prompt ? 'ready' : ''}`} hold />}
           {s.hidden && <TB game={game} a="interact" icon={ICONS.hand} label="ÇIK" style={pos(180, 100)} />}
           {secondary.map((b, i) => <TB game={game} key={b.a} a={b.a} icon={b.icon} label={b.label} hold={b.hold} on={b.on} cls={b.cls} style={pos(angles[i], radii[i])} />)}
           {s.progress > 0 && <svg className="prog-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="46" style={{ strokeDashoffset: 289 * (1 - s.progress) }} /></svg>}

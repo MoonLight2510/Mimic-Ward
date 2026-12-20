@@ -57,6 +57,8 @@ export interface HudState {
   hidden: { breath: number; holding: boolean; danger: number } | null;
   touch: boolean;
   stage: number;
+  nearby: { x: number; y: number; active: boolean }[];
+  action: string | null;
 }
 
 type Role = 'host' | 'client' | 'solo';
@@ -124,6 +126,9 @@ export class Game {
   private hiddenIn: Interactable | null = null;
   private breath = 100; private holding = false; private gaspLock = 0;
   private hideYaw = 0;
+  // kamera hissi
+  private camYaw = Math.PI; private camPitch = 0; private lean = 0; private stepDip = 0; private swayX = 0; private swayY = 0; private strafeIn = 0;
+  private curTargetId = '';
   private gunAnim = 0;
   private sanity = 100;
   private halluTimer = 20;
@@ -374,7 +379,7 @@ export class Game {
         const it = this.items.find((i) => i.id === ev.id);
         if (it) a.drawer(it.x, it.z, it.sub === 'chest' || it.sub === 'cabinet');
         this.found = { item: ev.item, label: ITEM_LABEL[ev.item] ?? '', id: this.foundId++ }; this.foundUntil = performance.now() + 2600;
-        if (ev.item) a.pickup();
+        if (ev.item) { a.pickup(); this.vib(25); }
         if (ev.item === 'battery') this.battery = Math.min(100, this.battery + 60);
         if (ev.item === 'flashlight') this.pushMsg('El fenerini buldun. [F] ile aç.', 'info', 5);
         if (ev.item === 'note' && ev.note !== undefined) { const n = NOTES[ev.note]; this.noteOpen = { title: this.nameStr(n.title), body: this.nameStr(n.body) }; this.sanity -= 3; }
@@ -528,14 +533,14 @@ export class Game {
     if (w.gunOwner !== this.myId) { if (w.gunOwner) this.pushMsg('Tabanca başkasında.', 'info', 2); return; }
     if (this.hiddenIn) return;
     if (w.ammo <= 0) { this.audio.click(); this.pushMsg('Fişek kalmadı.', 'info', 2); return; }
-    this.gunAnim = 1; this.audio.gunshot(); this.shake = 0.35;
+    this.gunAnim = 1; this.audio.gunshot(); this.shake = 0.35; this.vib(70);
     this.muzzle.intensity = 30;
     this.sendHost({ t: 'shoot', yaw: this.yaw, pitch: this.pitch });
   }
 
   private startJumpscare(fake = false) {
     this.js = { t: 0, fake };
-    if (!fake) { this.downed = true; this.downedAt = performance.now(); this.flOn = false; this.crouch = false; this.leaveHide(); this.audio.scream(); this.sanity -= 15; }
+    if (!fake) { this.downed = true; this.downedAt = performance.now(); this.flOn = false; this.crouch = false; this.leaveHide(); this.audio.scream(); this.sanity -= 15; this.vib([90, 40, 220, 60, 400]); }
     else this.audio.stinger(0.5);
     this.jsMonster.group.visible = true;
     this.fileText = null; this.noteOpen = null; this.journal = false;
@@ -749,6 +754,7 @@ export class Game {
       f = Math.max(-1, Math.min(1, f)); s = Math.max(-1, Math.min(1, s));
       const mag = Math.min(1, Math.hypot(f, s));
       moving = mag > 0.1;
+      this.strafeIn = moving ? s : 0;
       const wantRun = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.move.run;
       running = moving && wantRun && !this.exhausted && !this.crouch && !this.charging && f > 0.3;
       let speed = (this.crouch ? 1.3 : running ? ch.runSpeed : 2.5) * (this.touch && !running ? Math.max(0.4, mag) : 1);
@@ -757,7 +763,7 @@ export class Game {
       const rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
       let mx = fx * f + rx * s, mz = fz * f + rz * s;
       const ml = Math.hypot(mx, mz) || 1; mx /= ml; mz /= ml;
-      const k = Math.min(1, dt * 10);
+      const k = Math.min(1, dt * (moving ? 7 : 11));
       this.vel.x += (mx * speed * (moving ? 1 : 0) - this.vel.x) * k;
       this.vel.y += (mz * speed * (moving ? 1 : 0) - this.vel.y) * k;
     } else this.vel.multiplyScalar(0.7);
@@ -776,7 +782,7 @@ export class Game {
     const spd = Math.hypot(this.vel.x, this.vel.y);
     if (spd > 0.4) {
       this.stepAcc += spd * dt; this.bob += spd * dt * 2.4;
-      if (this.stepAcc > (running ? 1.2 : this.crouch ? 0.7 : 0.8)) { this.stepAcc = 0; a.footstep(running, this.crouch); }
+      if (this.stepAcc > (running ? 1.2 : this.crouch ? 0.7 : 0.8)) { this.stepAcc = 0; a.footstep(running, this.crouch); this.stepDip = running ? 0.032 : this.crouch ? 0.01 : 0.018; }
     }
     const targetEye = this.downed ? 0.35 : this.crouch ? CROUCH_EYE : this.hiddenIn ? 1.55 : EYE;
     this.eye += (targetEye - this.eye) * Math.min(1, dt * 8);
@@ -794,6 +800,7 @@ export class Game {
 
     // etkileşim — basılı tutma
     const tgt = (canMove || this.hiddenIn) ? this.findTarget() : null;
+    this.curTargetId = tgt?.id ?? '';
     const ht = this.holdTime(tgt);
     if (tgt && ht > 0 && this.held.has('interact')) {
       if (this.progressTarget !== tgt.id) { this.progressTarget = tgt.id; this.progress = 0; }
@@ -818,14 +825,25 @@ export class Game {
     else {
       jsLight.intensity = 0; this.jsMonster.group.visible = false;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', this.sanity < 25 && Math.random() < 0.03 ? 0.4 : 0); this.fx.set('uBlack', 0);
-      const bobY = Math.sin(this.bob * 2) * 0.03 * Math.min(1, spd / 3);
-      const bobX = Math.cos(this.bob) * 0.02 * Math.min(1, spd / 3);
+      const sp01 = Math.min(1, spd / 3);
+      this.stepDip = Math.max(0, this.stepDip - dt * 0.2);
+      const bobY = Math.sin(this.bob * 2) * 0.02 * sp01 - this.stepDip;
+      const bobX = Math.cos(this.bob) * 0.014 * sp01;
+      const breathe = Math.sin(t * 1.4) * 0.004 * (1 - sp01) + (this.exhausted ? Math.sin(t * 5) * 0.006 : 0);
+      // yumuşak bakış (fare/dokunmatik titremesini süzer)
+      let dyaw = this.yaw - this.camYaw; while (dyaw > Math.PI) dyaw -= Math.PI * 2; while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+      const sk = Math.min(1, dt * (this.touch ? 16 : 26));
+      if (Math.abs(dyaw) > 1.4) this.camYaw = this.yaw; else this.camYaw += dyaw * sk;
+      const dp = this.pitch - this.camPitch; this.camPitch += dp * sk;
+      this.swayX += (Math.max(-0.5, Math.min(0.5, dyaw)) - this.swayX) * Math.min(1, dt * 9);
+      this.swayY += (Math.max(-0.5, Math.min(0.5, dp)) - this.swayY) * Math.min(1, dt * 9);
+      this.lean += (-this.strafeIn * (running ? 0.03 : 0.018) - this.lean) * Math.min(1, dt * 6);
       let cx = this.pos.x + bobX, cz = this.pos.z;
       if (this.hiddenIn) { cx = this.hiddenIn.x + Math.sin(this.hiddenIn.face) * 0.12; cz = this.hiddenIn.z + Math.cos(this.hiddenIn.face) * 0.12; }
-      this.camera.position.set(cx, this.eye + bobY, cz);
+      this.camera.position.set(cx, this.eye + bobY + breathe, cz);
       const sanRoll = this.sanity < 30 ? Math.sin(t * 0.7) * (30 - this.sanity) * 0.002 : 0;
-      this.camera.rotation.set(this.pitch, this.yaw, this.downed ? 0.5 : sanRoll, 'YXZ');
-      this.camera.fov += ((running ? 78 : this.hiddenIn ? 62 : 72) - this.camera.fov) * Math.min(1, dt * 4);
+      this.camera.rotation.set(this.camPitch, this.camYaw, this.downed ? 0.5 : sanRoll + this.lean + bobX * 0.5, 'YXZ');
+      this.camera.fov += ((running ? 80 : this.hiddenIn ? 62 : this.crouch ? 69 : 72) - this.camera.fov) * Math.min(1, dt * 5);
       this.camera.updateProjectionMatrix();
       if (this.shake > 0) { this.shake -= dt; this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.1; this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.1; }
     }
@@ -844,16 +862,17 @@ export class Game {
       const floorD = ld0.y < -0.05 ? this.eye / -ld0.y : 99;
       wallD = Math.min(wallD, floorD);
     }
-    const nearK = Math.max(0.3, Math.min(1, wallD / 2.6));
+    const nearK = Math.max(0.16, Math.min(1, (wallD / 3.4) ** 1.3));
     this.flash.intensity = this.flOn ? 30 * flick * batK * nearK : 0;
     this.flash.distance = 30 * batK;
     this.hands.group.visible = hasFl && !this.downed && !this.js && !this.hiddenIn;
-    this.hands.group.position.set(0.2 + Math.cos(this.bob) * 0.008, -0.2 + Math.sin(this.bob * 2) * 0.01 - (this.charging ? 0.05 : 0), -0.38);
-    this.hands.group.rotation.z = this.charging ? Math.sin(t * 25) * 0.08 : 0;
+    const hb2 = Math.sin(t * 1.4) * 0.004;
+    this.hands.group.position.set(0.2 + Math.cos(this.bob) * 0.009 - this.swayX * 0.08, -0.2 + Math.sin(this.bob * 2) * 0.011 + this.swayY * 0.06 + hb2 - (this.charging ? 0.05 : 0) - this.stepDip * 0.6, -0.38);
+    this.hands.group.rotation.set(-this.swayY * 0.35, this.swayX * 0.45, this.charging ? Math.sin(t * 25) * 0.08 : -this.lean * 2);
     this.hands.lens.color.setScalar(this.flOn ? flick : 0.08);
     this.gun.visible = w.gunOwner === this.myId && !this.downed && !this.js && !this.hiddenIn;
     this.gunAnim = Math.max(0, this.gunAnim - dt * 4);
-    this.gun.position.set(-0.2, -0.22 + this.gunAnim * 0.05, -0.4 + this.gunAnim * 0.08);
+    this.gun.position.set(-0.2 - this.swayX * 0.08, -0.22 + this.gunAnim * 0.05 + this.swayY * 0.06 + hb2, -0.4 + this.gunAnim * 0.08);
     this.gun.rotation.x = this.gunAnim * 0.5;
     this.muzzle.intensity = Math.max(0, this.muzzle.intensity - dt * 300);
 
@@ -900,7 +919,7 @@ export class Game {
     if (this.crackTimer <= 0 && mdist < 15 && !stunned) { a.jointCrack(mg.position.x, mg.position.z); this.crackTimer = 1 + (mdist / 15) * 5 + Math.random() * 2; }
     this.hbTimer -= dt;
     const hb = Math.max(this.fear, this.sanity < 40 ? (40 - this.sanity) / 60 : 0);
-    if (hb > 0.12 && this.hbTimer <= 0 && !w.ended) { a.heartbeat(0.15 + hb * 0.55); this.hbTimer = 1.15 - hb * 0.8; }
+    if (hb > 0.12 && this.hbTimer <= 0 && !w.ended) { a.heartbeat(0.15 + hb * 0.55); this.hbTimer = 1.15 - hb * 0.8; if (hb > 0.5) this.vib(14); }
 
     this.updateLights(dt, t, mg.position, stunned ? 0 : 1);
     this.updateDust(dt);
@@ -1252,6 +1271,8 @@ export class Game {
       hidden: this.hiddenIn ? { breath: this.breath, holding: this.holding, danger } : null,
       touch: this.touch,
       stage: w.stage,
+      nearby: this.nearbyPoints(inCine || !!this.hiddenIn || this.downed),
+      action: this.fileText || this.noteOpen || inCine ? null : Game.actionOf(prompt),
     });
   }
 
@@ -1303,6 +1324,41 @@ export class Game {
       { dur: 5, black: true, title: 'NÖBET BİTMEDİ', sub: 'Gece yeniden başlayacak.', sfx: ['boom', 'droneOff'] },
     ];
   }
+
+  /** Yakındaki etkileşimli nesnelerin ekran konumları (modern etkileşim noktaları) */
+  private nearbyPoints(off: boolean): HudState['nearby'] {
+    if (off || this.world.ended) return [];
+    const out: HudState['nearby'] = [];
+    const v = new THREE.Vector3();
+    for (const it of this.items) {
+      const d = Math.hypot(it.x - this.pos.x, it.z - this.pos.z);
+      if (d > 3.4 || !promptFor(it, this.world, this.myId)) continue;
+      v.set(it.x, it.y + 0.05, it.z).project(this.camera);
+      if (v.z > 1 || Math.abs(v.x) > 0.95 || Math.abs(v.y) > 0.95) continue;
+      out.push({ x: (v.x + 1) / 2, y: (1 - v.y) / 2, active: it.id === this.curTargetId });
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+
+  /** İstemdeki eylemden kısa etiket (mobil ana buton) */
+  static actionOf(p: string | null): string | null {
+    if (!p) return null;
+    const t = p.toLocaleLowerCase('tr-TR');
+    if (t.includes('kaldır')) return 'KALDIR';
+    if (t.includes('ara')) return 'ARA';
+    if (t.includes('saklan')) return 'SAKLAN';
+    if (t.includes('çık')) return 'ÇIK';
+    if (t.includes('oku')) return 'OKU';
+    if (t.includes('indir')) return 'İNDİR';
+    if (t.includes('tak')) return 'TAK';
+    if (t.includes('dök') || t.includes('doldur')) return 'DÖK';
+    if (t.includes('çalıştır')) return 'ÇALIŞTIR';
+    if (t.includes('çağır')) return 'ÇAĞIR';
+    return 'BAK';
+  }
+
+  private vib(p: number | number[]) { if (this.touch) try { navigator.vibrate?.(p); } catch { /* yok */ } }
 
   readNote(n: number) { const nt = NOTES[n]; if (nt) { this.noteOpen = { title: this.nameStr(nt.title), body: this.nameStr(nt.body) }; this.journal = false; } }
 

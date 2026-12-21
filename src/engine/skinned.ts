@@ -24,6 +24,15 @@ export function preloadCharacters(): Promise<void> {
 }
 
 const _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
+let _glow: THREE.Texture | null = null;
+function glowTex() {
+  if (_glow) return _glow;
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const x = c.getContext('2d')!; const gr = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.18, 'rgba(255,240,210,0.7)'); gr.addColorStop(0.5, 'rgba(255,200,150,0.12)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 64, 64);
+  _glow = new THREE.CanvasTexture(c); _glow.colorSpace = THREE.SRGBColorSpace; return _glow;
+}
 
 export function buildSkinned(charId: number, opts: { label?: string; labelColor?: string } = {}): PlayerModel | null {
   const base = bases[((charId % 4) + 4) % 4];
@@ -37,7 +46,12 @@ export function buildSkinned(charId: number, opts: { label?: string; labelColor?
     const m = o as THREE.SkinnedMesh;
     if (!m.isMesh) return;
     m.frustumCulled = false;
-    const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => (mt as THREE.MeshStandardMaterial).clone());
+    const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => {
+      const c = (mt as THREE.MeshStandardMaterial).clone();
+      // kirpik/saç kartları: kesik alfa titriyor → yumuşak karışım
+      if (c.alphaTest > 0) { c.transparent = true; c.alphaTest = 0.08; c.depthWrite = false; }
+      return c;
+    });
     m.material = Array.isArray(m.material) ? mats : mats[0];
   });
   const B = new Map<string, THREE.Bone>();
@@ -146,6 +160,15 @@ export function preloadMonster(): Promise<void> {
     const get = (n: string) => g.animations.find((a) => a.name === n)!;
     // gövde ve kafa normalleri dosyada yok (boyut için) → burada üret
     g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
+    // göz bebekleri piksel altı kalıp pırpır ediyordu → yumuşak parıltı ekle
+    const eyes: THREE.Mesh[] = [];
+    g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && (m.material as THREE.Material).name === 'goz') eyes.push(m); });
+    for (const e of eyes) {
+      e.geometry.computeBoundingSphere();
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: '#ffe6c0', blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, opacity: 0.85 }));
+      sp.position.copy(e.geometry.boundingSphere!.center); sp.position.z -= 0.006; sp.scale.setScalar(0.028);
+      e.parent!.add(sp);
+    }
     monsterBase = { scene: g.scene as THREE.Group, clips: { idle: get('idle'), walk: get('walk'), run: get('run'), crouch: get('crouch') ?? get('idle') } };
   }).catch((e) => console.warn('[canavar] yüklenemedi', e));
   return monsterLoading;

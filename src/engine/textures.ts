@@ -21,7 +21,7 @@ function canvas(w: number, h = w) {
 function tex(c: HTMLCanvasElement, srgb = true, repeat = false) {
   const t = new THREE.CanvasTexture(c);
   if (srgb) t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 8;
+  t.anisotropy = 16;
   if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; }
   t.needsUpdate = true;
   return t;

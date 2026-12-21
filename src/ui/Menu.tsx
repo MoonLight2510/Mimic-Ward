@@ -4,7 +4,7 @@ import { CHARACTERS } from '../game/characters';
 import { MenuScene } from '../engine/menuScene';
 import { CharacterSelect } from './CharacterSelect';
 import { SettingsPanel } from './SettingsPanel';
-import { enterFullscreen, isFullscreen, toggleFullscreen } from './fullscreen';
+import { enterFullscreen, isFullscreen, isIPhone, isStandalone, toggleFullscreen } from './fullscreen';
 import { IosTip } from './IosTip';
 import { ICONS, Icon } from './TouchControls';
 import { isTouchDevice } from '../game/Game';
@@ -34,7 +34,9 @@ interface Props {
 export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onSolo }: Props) {
   const [panel, setPanel] = useState<Panel>('');
   const [code, setCode] = useState('');
-  const [iosTip, setIosTip] = useState(false);
+  // iPhone'da ilk açılışta tam ekran yolunu bir kez göster
+  const [iosTip, setIosTip] = useState(() => isIPhone() && !isStandalone() && !localStorage.getItem('mw-ios-tip'));
+  useEffect(() => { if (iosTip) localStorage.setItem('mw-ios-tip', '1'); }, [iosTip]);
   const [, force] = useState(0);
   useEffect(() => { const f = () => force((n) => n + 1); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
   /** Mobilde oyuna geçerken tam ekran (kullanıcı tıklaması içinde) */
@@ -88,6 +90,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
             <div className="play">
               <h3>OYNA</h3>
               <label className={`field name-field2 ${settings.name.trim() ? '' : 'need'}`}><span>Adın</span><input value={settings.name} maxLength={18} placeholder="Oyunda görünecek adını yaz" autoFocus={!settings.name} onChange={(e) => set('name', e.target.value)} />{!settings.name.trim() && <small>Oynamak için önce adını yazmalısın</small>}</label>
+              {error && <div className="error">{error}</div>}
               <div className="play-grid">
                 <button className="big-btn primary" disabled={busy || !settings.name.trim()} onClick={go(onCreate)}>
                   <b>ODA OLUŞTUR</b><small>Arkadaşlarına kod gönder</small>
@@ -101,7 +104,6 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
                 <button className="big-btn" disabled={!settings.name.trim()} onClick={go(() => onSolo(false))}><b>YALNIZ OYNA</b><small>Sadece sen ve o</small></button>
               </div>
               {busy && <div className="hint blink">Sinyal aranıyor...</div>}
-              {error && <div className="error">{error}</div>}
             </div>
           )}
           {panel === 'char' && (

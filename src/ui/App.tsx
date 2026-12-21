@@ -100,7 +100,7 @@ export default function App() {
         else if (m.t === 'start') { update({ players: m.players }); setGameKey((k) => k + 1); setScreen('game'); }
         else if (m.t === 'full') { setError('Oda dolu ya da oyun başlamış.'); leave(); }
       };
-      net.onClose = () => { setError('Oda kapandı.'); leave(); };
+      net.onClose = () => { setError('Oda sahibi odadan çıktı. Oda kapandı.'); leave(); };
       net.send({ t: 'hello', name: settings.name, char: settings.char });
       setSession(s); setScreen('lobby');
     } catch (e: any) {
@@ -184,7 +184,7 @@ export default function App() {
         key={gameKey}
         session={session}
         settings={location.search.includes('nointro') ? { ...settings, intro: false } : settings}
-        onExit={() => { setSession(null); setScreen('menu'); }}
+        onExit={(reason?: string) => { if (reason) setError(reason); setSession(null); setScreen('menu'); }}
         onRestart={restartGame}
         onSettings={setSettings}
       />

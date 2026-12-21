@@ -5,7 +5,7 @@ import { HUD } from './HUD';
 import { TouchControls } from './TouchControls';
 import { IosTip } from './IosTip';
 
-interface Props { session: Session; settings: Settings; onExit: () => void; onRestart: () => void; onSettings: (s: Settings) => void }
+interface Props { session: Session; settings: Settings; onExit: (reason?: string) => void; onRestart: () => void; onSettings: (s: Settings) => void }
 
 export function GameView({ session, settings, onExit, onRestart, onSettings }: Props) {
   const ref = useRef<HTMLDivElement>(null);
@@ -37,9 +37,9 @@ export function GameView({ session, settings, onExit, onRestart, onSettings }: P
   return (
     <div className="game">
       <div ref={ref} className="game-canvas" />
-      {err && <div className="center-overlay"><div className="error">{err}</div><button onClick={onExit}>MENÜ</button></div>}
+      {err && <div className="center-overlay"><div className="error">{err}</div><button onClick={() => onExit()}>MENÜ</button></div>}
       {shown && (
-        <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={onExit} onRetry={session.role !== 'client' && !session.trailer ? () => gameRef.current?.restart() : undefined}
+        <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={() => onExit()} onRetry={session.role !== 'client' && !session.trailer ? () => gameRef.current?.restart() : undefined}
           onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
           code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} settings={settings} onSettings={onSettings} />
       )}

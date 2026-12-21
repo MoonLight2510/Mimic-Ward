@@ -46,7 +46,12 @@ export class HostNet {
     return new Promise((res, rej) => {
       this.peer = new Peer(PREFIX + code, peerOptions());
       const to = setTimeout(() => rej(new Error('Sinyal sunucusuna bağlanılamadı (zaman aşımı).')), 12000);
-      this.peer.on('open', (id) => { clearTimeout(to); res(id); });
+      this.peer.on('open', (id) => {
+        clearTimeout(to); res(id);
+        // oyuncular odanın hâlâ açık olduğunu anlasın
+        this.hb = window.setInterval(() => this.broadcast({ t: 'ping' }), 2000);
+        window.addEventListener('pagehide', this.bye);
+      });
       this.peer.on('error', (e) => { clearTimeout(to); rej(e); });
       this.peer.on('call', (c) => this.onCall(c));
       this.peer.on('connection', (c) => {
@@ -59,7 +64,14 @@ export class HostNet {
   }
   send(id: string, m: ToClient) { const c = this.conns.get(id); if (c?.open) c.send(m); }
   broadcast(m: ToClient) { for (const c of this.conns.values()) if (c.open) c.send(m); }
-  close() { this.peer?.destroy(); }
+  private hb = 0;
+  /** oda sahibi çıkıyor: herkese haber ver */
+  private bye = () => { try { this.broadcast({ t: 'bye' }); } catch { /* */ } };
+  close() {
+    clearInterval(this.hb); window.removeEventListener('pagehide', this.bye);
+    this.bye();
+    const p = this.peer; setTimeout(() => p?.destroy(), 250);   // mesaj gitsin
+  }
 }
 
 export class ClientNet {
@@ -80,14 +92,27 @@ export class ClientNet {
       this.peer.on('call', (c) => this.onCall(c));
       this.peer.on('open', (myId) => {
         this.conn = this.peer.connect(PREFIX + code.toUpperCase(), { reliable: true });
-        this.conn.on('open', () => { clearTimeout(to); res(myId); });
-        this.conn.on('data', (d) => this.onMessage(d as ToClient));
-        this.conn.on('close', () => this.onClose());
+        this.conn.on('open', () => {
+          clearTimeout(to); res(myId);
+          this.last = performance.now();
+          // oda sahibinden 7 sn ses çıkmazsa oda kapanmış say
+          this.wd = window.setInterval(() => { if (performance.now() - this.last > 7000) this.lost(); }, 1000);
+        });
+        this.conn.on('data', (d) => {
+          this.last = performance.now();
+          const m = d as ToClient;
+          if (m.t === 'bye') { this.lost(); return; }
+          if (m.t === 'ping') return;
+          this.onMessage(m);
+        });
+        this.conn.on('close', () => this.lost());
       });
     });
   }
   send(m: ToHost) { if (this.conn?.open) this.conn.send(m); }
-  close() { this.peer?.destroy(); }
+  private last = 0; private wd = 0; private done = false;
+  private lost() { if (this.done) return; this.done = true; clearInterval(this.wd); this.onClose(); }
+  close() { this.done = true; clearInterval(this.wd); this.peer?.destroy(); }
 }
 
 /** Basit telsiz (sesli sohbet): herkes herkese medya çağrısı açar. */

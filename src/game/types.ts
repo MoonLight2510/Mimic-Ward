@@ -91,4 +91,6 @@ export type ToClient =
   | { t: 'snap'; players: PlayerNet[]; monster: MonsterNet; world: WorldState }
   | { t: 'ev'; ev: GameEvent }
   | { t: 'full' }
-  | { t: 'restart' };
+  | { t: 'restart' }
+  | { t: 'bye' }
+  | { t: 'ping' };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine';
 import { buildLevel, type Level } from '../engine/level';
 import { buildMonster, buildPlayer, buildViewGun, buildViewHands, type MonsterModel, type PlayerModel } from '../engine/models';
@@ -188,7 +189,7 @@ export class Game {
     private voice: Voice | null,
     private onHud: (s: HudState) => void,
     private mode: GameMode = 'play',
-    private onCineEnd: () => void = () => {},
+    private onCineEnd: (reason?: string) => void = () => {},
     private onRestart: () => void = () => {},
   ) {
     this.world = initialWorld(lobby.length);
@@ -197,7 +198,7 @@ export class Game {
     if (this.touch) this.locked = true;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.maxPr = Math.min(window.devicePixelRatio || 1, this.touch ? 1.6 : Math.max(1, settings.quality));
+    this.maxPr = Math.min(window.devicePixelRatio || 1, this.touch ? 2 : Math.max(1, settings.quality));
     this.pr = Math.min(this.maxPr, this.touch ? 1.25 : this.maxPr);
     this.renderer.setPixelRatio(this.pr);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
@@ -214,6 +215,10 @@ export class Game {
     this.scene.add(this.camera);
     this.scene.add(new THREE.HemisphereLight('#7d8f96', '#2a2420', 0.3 * settings.brightness));
     this.scene.add(new THREE.AmbientLight('#a0b0b0', 0.07 * settings.brightness));
+    // hafif ortam yansıması: ıslak zemin, ten ve metal daha gerçekçi parlar
+    const pm = new THREE.PMREMGenerator(this.renderer);
+    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
+    this.scene.environmentIntensity = 0.022 * settings.brightness;
 
     this.level = buildLevel(this.items);
     if (shadows) this.level.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = m.material as THREE.Material; m.castShadow = !mat.transparent; m.receiveShadow = true; } });
@@ -224,7 +229,7 @@ export class Game {
     this.flash = new THREE.SpotLight('#ffecc8', 0, 30, 0.48, 0.5, 1.4);
     this.flash.position.set(0.2, -0.2, -0.6);
     this.flash.castShadow = shadows;
-    this.flash.shadow.mapSize.set(1024, 1024); this.flash.shadow.camera.near = 0.2; this.flash.shadow.bias = -0.0008;
+    this.flash.shadow.mapSize.set(2048, 2048); this.flash.shadow.camera.near = 0.2; this.flash.shadow.bias = -0.0008;
     this.camera.add(this.flash);
     const ft = new THREE.Object3D(); ft.position.set(0.1, -0.1, -6); this.camera.add(ft); this.flash.target = ft;
     this.hands = buildViewHands(this.ch.skin, this.ch.outfit === 'patient' || this.ch.outfit === 'nurse' ? this.ch.skin : this.ch.cloth);
@@ -262,7 +267,7 @@ export class Game {
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.014, color: '#d8d0c0', transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false; this.scene.add(this.dust);
 
-    this.fx = new PostFX(this.renderer, this.scene, this.camera);
+    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.touch ? 2 : 4);
     this.fx.setSize(container.clientWidth, container.clientHeight);
     if (this.touch) this.fx.bloom.enabled = false;
 
@@ -289,7 +294,7 @@ export class Game {
     } else {
       const c = net as ClientNet;
       c.onMessage = (m) => this.onServer(m);
-      c.onClose = () => this.pushMsg('Oda sahibiyle bağlantı koptu.', 'warn', 10);
+      c.onClose = () => this.onCineEnd('Oda sahibi oyundan çıktı. Oda kapandı.');
     }
     if (voice) lobby.filter((p) => !p.bot && p.id !== myId && p.id > myId).forEach((p) => voice.call(p.id));
 

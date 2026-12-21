@@ -144,42 +144,35 @@ export function preloadMonster(): Promise<void> {
   if (monsterLoading) return monsterLoading;
   monsterLoading = new GLTFLoader().loadAsync('/models/monster.glb').then((g: GLTF) => {
     const get = (n: string) => g.animations.find((a) => a.name === n)!;
+    // gövde ve kafa normalleri dosyada yok (boyut için) → burada üret
+    g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
     monsterBase = { scene: g.scene as THREE.Group, clips: { idle: get('idle'), walk: get('walk'), run: get('run'), crouch: get('crouch') ?? get('idle') } };
   }).catch((e) => console.warn('[canavar] yüklenemedi', e));
   return monsterLoading;
 }
 
 type MM = import('./models').MonsterModel;
-let procMonster: (() => MM) | null = null;
-/** models.ts tarafından çağrılır (döngüsel içe aktarmayı önler) */
-export function registerProcMonster(f: () => MM) { procMonster = f; }
 
 export function buildSkinnedMonster(): MM | null {
-  if (!monsterBase || !procMonster) return null;
-  const proc = procMonster();   // kafa ve kurban yüzleri prosedürel canavardan ödünç
+  if (!monsterBase) return null;
   const g = new THREE.Group();
   const body = new THREE.Group(); g.add(body);
   const model = skClone(monsterBase.scene) as THREE.Group;
-  model.scale.setScalar(1.32);
+  model.scale.setScalar(1.27);
   model.rotation.y = Math.PI;               // canavar grubu +Z'ye bakar
   body.add(model);
-  model.traverse((o) => {
-    const m = o as THREE.SkinnedMesh; if (!m.isMesh) return;
-    m.frustumCulled = false;
-    const mats = (Array.isArray(m.material) ? m.material : [m.material]).map((mt) => { const c = (mt as THREE.MeshStandardMaterial).clone(); c.roughness = 0.38; c.color.set('#a29e92'); return c; });
-    m.material = Array.isArray(m.material) ? mats : mats[0];
-  });
   const B = new Map<string, THREE.Bone>(); model.traverse((o) => { if ((o as THREE.Bone).isBone) B.set(o.name, o as THREE.Bone); });
   const bone = (n: string) => B.get(`Bip01_${n}`)!;
-  // uzamış, sıska uzuvlar
-  for (const s of ['L', 'R']) {
-    bone(`${s}_UpperArm`)?.scale.set(1.45, 0.72, 0.72);
-    bone(`${s}_Forearm`)?.scale.set(1.3, 0.8, 0.8);
-    bone(`${s}_Hand`)?.scale.set(1.6, 0.9, 1.1);
-    bone(`${s}_Thigh`)?.scale.set(1.08, 0.85, 0.85);
-    bone(`${s}_Calf`)?.scale.set(1.1, 0.85, 0.85);
-  }
-  for (const n of ['Spine', 'Spine1', 'Spine2']) bone(n)?.scale.set(1.04, 0.86, 0.82);
+  // sert parçalar (yarılan kafa, dişler, saçlar, pençeler) bağlı oldukları kemiğe takılır
+  g.updateMatrixWorld(true);
+  const att: THREE.Object3D[] = [];
+  model.traverse((o) => { if (o.name.startsWith('@')) att.push(o); });
+  for (const o of att) B.get(o.name.slice(1).split('#')[0])?.attach(o);
+  model.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; });
+  const halves = [model.getObjectByName('half0')!, model.getObjectByName('half1')!];
+  const face = att.find((o) => o.name.endsWith('#face'))!;
+  // kafanın gövdeye göre dik duruşu (bağlama pozunda)
+  const headRest = body.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(B.get('Bip01_Head')!.getWorldQuaternion(new THREE.Quaternion()));
   const axisOf = new Map<THREE.Bone, THREE.Vector3>();
   const axis = (b: THREE.Bone) => { let a = axisOf.get(b); if (!a) { const c = b.children.find((x) => (x as THREE.Bone).isBone); a = c ? c.position.clone().normalize() : new THREE.Vector3(1, 0, 0); axisOf.set(b, a); } return a; };
   const mixer = new THREE.AnimationMixer(model);
@@ -187,37 +180,8 @@ export function buildSkinnedMonster(): MM | null {
   Object.values(acts).forEach((a) => { a.play(); a.setEffectiveWeight(0); });
   acts.idle.setEffectiveWeight(1); mixer.update(0.01);
   const w = { idle: 1, walk: 0, run: 0 };
-
-  // insan kafasını gizle, yerine yarılan kafayı boyna tak
   g.updateMatrixWorld(true);
-  const neck = bone('Neck'), headB = bone('Head');
-  const headW = headB.getWorldPosition(new THREE.Vector3());
-  headB.scale.setScalar(0.01);
-  const head = proc.group.getObjectByName('mhead')!;
-  head.removeFromParent();
-  const gq = g.getWorldQuaternion(new THREE.Quaternion());
-  const hold = new THREE.Group();
-  hold.quaternion.copy(neck.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(gq));
-  hold.scale.setScalar(1 / neck.getWorldScale(new THREE.Vector3()).x);
-  hold.position.copy(neck.worldToLocal(headW.clone()));
-  neck.add(hold);
-  head.position.set(0, 0.0, 0.01); head.rotation.set(0, 0, 0); head.scale.setScalar(1.3);
-  hold.add(head);
-  const halves = [head.getObjectByName('half0')!, head.getObjectByName('half1')!];
-  // göğse gömülü kurban yüzleri
-  const sp = bone('Spine2');
-  const spHold = new THREE.Group();
-  spHold.quaternion.copy(sp.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(gq));
-  spHold.scale.setScalar(1 / sp.getWorldScale(new THREE.Vector3()).x);
-  sp.add(spHold);
-  const faces: THREE.Object3D[] = [];
-  proc.group.traverse((o) => { if (o.name === 'vface') faces.push(o); });
-  faces.forEach((f, i) => {
-    f.removeFromParent();
-    spHold.add(f); f.position.set([0.06, -0.09, 0.03][i], [0.1, -0.04, -0.18][i], 0.15); f.scale.multiplyScalar(1.3);
-  });
-  g.updateMatrixWorld(true);
-  const faceW = head.getWorldPosition(new THREE.Vector3());
+  const faceW = face.getWorldPosition(new THREE.Vector3());
 
   const aim = (b: THREE.Bone, dir: THREE.Vector3, k = 1) => {
     if (!b) return;
@@ -230,55 +194,99 @@ export function buildSkinnedMonster(): MM | null {
   };
   // canavar +Z'ye baktığı için sol taraf +X'tedir
   const D = (x: number, y: number, z: number) => new THREE.Vector3(-x, y, z);
+  /** kemiği gövdenin ileri ekseni etrafında yatır (kafayı yana kırmak için) */
+  const qa = new THREE.Quaternion(), qb = new THREE.Quaternion(), fw = new THREE.Vector3();
+  /** kafayı gövde kambur olsa da dik tut (yüz hep sana bakar), ileri eksen etrafında yana yatır */
+  const levelHead = (k: number, ang: number) => {
+    const b = bone('Head');
+    body.getWorldQuaternion(qa).multiply(headRest);
+    fw.set(0, 0, 1).applyQuaternion(body.getWorldQuaternion(qb));
+    qa.premultiply(qb.setFromAxisAngle(fw, ang));
+    qa.premultiply(b.parent!.getWorldQuaternion(qb).invert());
+    b.quaternion.slerp(qa, k);
+    b.updateMatrixWorld(true);
+  };
+  // açılan kafanın iki yarısı arasında gerilen et/salya telleri
+  const strandMat = new THREE.MeshStandardMaterial({ color: '#4a0608', roughness: 0.12 });
+  const strands: { a: THREE.Object3D; b: THREE.Object3D; m: THREE.Mesh[] }[] = [];
+  if (halves[0] && halves[1]) {
+    const cyl = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true); cyl.translate(0, 0.5, 0); cyl.rotateX(Math.PI / 2);
+    for (let i = 0; i < 7; i++) {
+      const y = -0.08 + i * 0.022 + Math.random() * 0.01, z = -0.13 - Math.random() * 0.06;
+      const a = new THREE.Object3D(); a.position.set(0.004, y, z); halves[0].add(a);
+      const b = new THREE.Object3D(); b.position.set(-0.004, y + (Math.random() - 0.5) * 0.03, z + (Math.random() - 0.5) * 0.02); halves[1].add(b);
+      const r = 0.0012 + Math.random() * 0.002;
+      const m = [0, 1].map(() => { const mm = new THREE.Mesh(cyl, strandMat); mm.scale.set(r, r, 1); mm.frustumCulled = false; mm.visible = false; g.add(mm); return mm; });
+      strands.push({ a, b, m });
+    }
+  }
+  const sa = new THREE.Vector3(), sb = new THREE.Vector3(), sm = new THREE.Vector3();
+  const updStrands = (open: number) => {
+    for (const s of strands) {
+      const vis = open > 0.08;
+      s.m.forEach((m) => (m.visible = vis)); if (!vis) continue;
+      s.a.getWorldPosition(sa); s.b.getWorldPosition(sb); g.worldToLocal(sa); g.worldToLocal(sb);
+      sm.lerpVectors(sa, sb, 0.5); sm.y -= sa.distanceTo(sb) * 0.12;   // ortası sarkar
+      for (const [m, p, q] of [[s.m[0], sa, sm], [s.m[1], sm, sb]] as const) {
+        m.position.copy(p); m.lookAt(fw.copy(q).applyMatrix4(g.matrixWorld)); m.scale.z = p.distanceTo(q);
+      }
+    }
+  };
   const eyeLight = new THREE.PointLight('#ffd8a0', 0, 0); eyeLight.visible = false;
-  let snap = 0, snapT = 0, twitch = 0, phase = 0;
+  let snap = 0, snapT = 0, twitch = 0, phase = 0, tilt = 0, tiltT = 2;
   return {
-    group: g, eyeLight, faceY: faceW.y, faceZ: faceW.z, face: head,
+    group: g, eyeLight, faceY: faceW.y, faceZ: faceW.z, face,
     update(t, dt, speed, agitated, scare = false, stunned = false) {
       const want = stunned || scare ? { idle: 1, walk: 0, run: 0 } : speed > 2.6 ? { idle: 0, walk: 0, run: 1 } : speed > 0.3 ? { idle: 0, walk: 1, run: 0 } : { idle: 1, walk: 0, run: 0 };
       const k = Math.min(1, dt * 6);
       (Object.keys(w) as (keyof typeof w)[]).forEach((n) => { w[n] += (want[n] - w[n]) * k; acts[n].setEffectiveWeight(w[n]); });
-      acts.walk.timeScale = Math.max(0.5, speed / 1.5) * 0.8;
-      acts.run.timeScale = Math.max(0.7, speed / 4) * 0.9;
+      acts.walk.timeScale = Math.max(0.5, speed / 1.5) * 0.75;
+      acts.run.timeScale = Math.max(0.7, speed / 4) * 0.85;
       mixer.update(dt);
       phase += dt;
       body.position.set(0, 0, 0); body.rotation.set(0, 0, 0);
       g.updateMatrixWorld(true);
       if (stunned) {
         // sırtüstü yere yığılmış, seğiriyor
-        body.rotation.x = -1.48; body.position.set(0, 0.22, 1.25);
+        body.rotation.x = -1.48; body.position.set(0, 0.2, 1.2);
         g.updateMatrixWorld(true);
         aim(bone('L_UpperArm'), D(-0.5, -1, 0.3)); aim(bone('R_UpperArm'), D(0.6, -0.8, -0.2));
         aim(bone('L_Forearm'), D(-0.6, -1, 0.5)); aim(bone('R_Forearm'), D(0.9, -0.3, 0.2));
         const tw = Math.random() < 0.25 ? Math.sin(t * 40) * 0.4 : 0;
         aim(bone('Neck'), D(0.5 + tw, 1, 0.2));
-        halves[0].rotation.y = -0.45; halves[1].rotation.y = 0.45;
+        halves[0].rotation.y = -0.35; halves[1].rotation.y = 0.35; updStrands(0.35);
         return;
       }
       // kambur, öne eğik gövde
-      aim(bone('Spine1'), D(0, 1, agitated ? 0.75 : 0.45), 0.6);
-      aim(bone('Spine2'), D(0, 1, agitated ? 0.6 : 0.3), 0.5);
-      // boyun: ani dik açılı seğirmeler
-      snapT -= dt;
+      aim(bone('Spine1'), D(0, 1, agitated ? 0.8 : 0.5), 0.6);
+      aim(bone('Spine2'), D(0, 1, agitated ? 0.65 : 0.4), 0.55);
+      // boyun: ani seğirmeler + arada kafayı tamamen yana yatırma
+      snapT -= dt; tiltT -= dt;
       if (snapT <= 0) { snap = (Math.random() - 0.5) * (Math.random() < 0.3 ? 2.2 : 0.7); snapT = 0.25 + Math.random() * 1.8; }
-      twitch += (snap - twitch) * Math.min(1, dt * 28);
-      aim(bone('Neck'), D(Math.sin(twitch) * 0.9, 1, agitated ? 0.5 : 0.25), 0.85);
+      if (tiltT <= 0) { tilt = tilt ? 0 : (Math.random() < 0.5 ? -1 : 1) * (1.1 + Math.random() * 0.4); tiltT = tilt ? 1.2 + Math.random() * 2 : 2 + Math.random() * 4; }
+      twitch += (snap + tilt - twitch) * Math.min(1, dt * 28);
+      if (!scare) {
+        aim(bone('Neck'), D(Math.sin(twitch) * 0.5, 1, agitated ? 0.55 : 0.35), 0.85);
+        levelHead(0.7, -twitch * 0.9);
+      }
       if (scare) {
-        // kollar seni kavramak için öne açılır
+        // kollar seni kavramak için öne açılır, pençeler gerilir
         aim(bone('L_UpperArm'), D(-1, 0.45, 0.35)); aim(bone('R_UpperArm'), D(1, 0.45, 0.35));
         aim(bone('L_Forearm'), D(-0.5, 0.6, 1)); aim(bone('R_Forearm'), D(0.5, 0.6, 1));
-        aim(bone('Neck'), D((Math.random() - 0.5) * 0.3, 1, 0.9));
+        aim(bone('Neck'), D((Math.random() - 0.5) * 0.2, 1, 0.6));
+        levelHead(1, (Math.random() - 0.5) * 0.12);
       } else if (agitated) {
         const s2 = Math.sin(phase * 9) * 0.25;
         aim(bone('L_UpperArm'), D(-0.35, -0.3 + s2, 1), 0.7); aim(bone('R_UpperArm'), D(0.35, -0.3 - s2, 1), 0.7);
         aim(bone('L_Forearm'), D(-0.1, 0, 1), 0.7); aim(bone('R_Forearm'), D(0.1, 0, 1), 0.7);
       } else {
-        // uzun kollar sarkık
+        // uzun kollar dizlere kadar sarkık
         aim(bone('L_UpperArm'), D(-0.18, -1, 0.15 + Math.sin(phase * 2) * 0.08), 0.6); aim(bone('R_UpperArm'), D(0.15, -1, 0.1 - Math.sin(phase * 2) * 0.08), 0.6);
+        aim(bone('L_Forearm'), D(-0.08, -1, 0.25), 0.5); aim(bone('R_Forearm'), D(0.08, -1, 0.22), 0.5);
       }
-      const open = scare ? 0.75 + Math.random() * 0.08 : agitated ? 0.2 + Math.abs(Math.sin(t * 7)) * 0.15 : 0.03 + Math.max(0, Math.sin(t * 0.8)) * 0.06;
+      const open = scare ? 0.58 + Math.random() * 0.07 : agitated ? 0.12 + Math.abs(Math.sin(t * 7)) * 0.14 : 0.0 + Math.max(0, Math.sin(t * 0.8) - 0.6) * 0.12;
       halves[0].rotation.y = -open; halves[1].rotation.y = open;
-      faces.forEach((f, i) => { f.position.z = 0.15 + Math.sin(t * (agitated ? 9 : 2.2) + i * 2) * 0.012; });
+      g.updateMatrixWorld(true); updStrands(open);
     },
   };
 }

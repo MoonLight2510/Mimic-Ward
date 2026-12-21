@@ -225,8 +225,7 @@ export function buildProceduralMonster(): MonsterModel {
 //  OYUNCU KARAKTERLERİ
 // ======================================================================
 import { buildCharacter as buildProcedural, type PlayerModel } from './human';
-import { buildSkinned, buildSkinnedMonster, registerProcMonster } from './skinned';
-registerProcMonster(() => buildProceduralMonster());
+import { buildSkinned, buildSkinnedMonster } from './skinned';
 /** Önce gerçek iskeletli modeli dene; yüklenmediyse prosedürel modele dön */
 export const buildCharacter = (charId: number, opts: { label?: string; labelColor?: string } = {}): PlayerModel => buildSkinned(charId, opts) ?? buildProcedural(charId, opts);
 function lathe(points: [number, number][], seg = 20) { return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), seg); }

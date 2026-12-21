@@ -651,6 +651,71 @@ export class AudioEngine {
     for (const f of [55, 58.3, 82.4]) this.tone(this.sfx, t, 'sine', f, f * 0.96, 5, 0.08);
   }
 
+  // ---------- ölüm sahneleri ----------
+  /** paslı daire testere: motor uğultusu + kesince boğuk hırıltı (tiz değil) */
+  saw(dur: number, cutAt = -1) {
+    const t = this.now; const out = this.ctx.createGain(); out.gain.value = 0.5; out.connect(this.sfx);
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1600; lp.connect(out);
+    const o = this.ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(40, t); o.frequency.exponentialRampToValueAtTime(118, t + 0.8);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.35, t + 0.4); g.gain.setValueAtTime(0.35, t + dur - 0.3); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(lp); o.start(t); o.stop(t + dur + 0.1);
+    const n = this.noiseSrc(); const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 900; bp.Q.value = 4;
+    const g2 = this.ctx.createGain(); g2.gain.setValueAtTime(0.0001, t); g2.gain.exponentialRampToValueAtTime(0.25, t + 0.5); g2.gain.setValueAtTime(0.25, t + dur - 0.3); g2.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    n.connect(bp).connect(g2).connect(lp); n.start(t); n.stop(t + dur + 0.1);
+    if (cutAt >= 0) {
+      const c = t + cutAt;
+      o.frequency.setValueAtTime(118, c); o.frequency.linearRampToValueAtTime(70, c + 0.25); o.frequency.linearRampToValueAtTime(95, c + 1.2);
+      bp.frequency.setValueAtTime(900, c); bp.frequency.linearRampToValueAtTime(520, c + 0.3);
+      this.flesh(out, c, 10, 1.2);
+      this.tone(out, c, 'sine', 70, 30, 0.8, 0.8);
+    }
+    setTimeout(() => out.disconnect(), (dur + 1) * 1000);
+  }
+  /** alev: derin uğultu + çıtırtı */
+  fire(dur: number, vol = 0.8) {
+    const t = this.now; const out = this.ctx.createGain(); out.gain.value = vol; out.connect(this.sfx);
+    const s = this.noiseSrc(true); const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 420;
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(1, t + 0.25); g.gain.setValueAtTime(1, t + dur - 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(lp).connect(g).connect(out); s.start(t); s.stop(t + dur + 0.1);
+    for (let i = 0; i < dur * 14; i++) this.burst(out, t + Math.random() * dur, 0.02 + Math.random() * 0.04, 'bandpass', 1200 + Math.random() * 1500, 0.08 + Math.random() * 0.12, 2);
+    setTimeout(() => out.disconnect(), (dur + 1) * 1000);
+  }
+  /** alevin birden sarması */
+  whoosh() {
+    const t = this.now; const s = this.noiseSrc(); const bp = this.ctx.createBiquadFilter(); bp.type = 'lowpass';
+    bp.frequency.setValueAtTime(200, t); bp.frequency.exponentialRampToValueAtTime(2200, t + 0.35); bp.frequency.exponentialRampToValueAtTime(300, t + 1.6);
+    const g = this.ctx.createGain(); this.env(g, t, 0.9, 0.08, 1.6);
+    s.connect(bp).connect(g).connect(this.sfx); s.start(t); s.stop(t + 1.8);
+    this.tone(this.sfx, t, 'sine', 70, 35, 1.4, 0.7);
+  }
+  /** kibrit çakma */
+  match() {
+    const t = this.now;
+    this.burst(this.sfx, t, 0.12, 'bandpass', 2600, 0.25, 1.5);
+    this.burst(this.sfx, t + 0.12, 0.5, 'lowpass', 900, 0.3);
+  }
+  /** fırın kapağı: ağır demir */
+  clang() {
+    const t = this.now;
+    for (const f of [92, 141, 233]) this.tone(this.sfx, t, 'triangle', f, f * 0.97, 1.4, 0.3);
+    this.burst(this.sfx, t, 0.25, 'lowpass', 700, 0.8);
+  }
+  /** boğuk insan çığlığı (formant süzgeçli, kulak tırmalamaz) */
+  muffledScream(pitch = 1, dur = 1.6, vol = 0.35) {
+    const t = this.now; const out = this.ctx.createGain(); out.gain.value = vol; out.connect(this.sfx);
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1500; lp.connect(out);
+    const o = this.ctx.createOscillator(); o.type = 'sawtooth';
+    const f0 = 230 * pitch; o.frequency.setValueAtTime(f0, t); o.frequency.linearRampToValueAtTime(f0 * 1.5, t + 0.25); o.frequency.linearRampToValueAtTime(f0 * 1.15, t + dur);
+    const vib = this.ctx.createOscillator(); vib.frequency.value = 6.5; const vg = this.ctx.createGain(); vg.gain.value = f0 * 0.04; vib.connect(vg).connect(o.frequency);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.6, t + 0.08); g.gain.setValueAtTime(0.6, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    for (const [fq, q] of [[750, 6], [1150, 8]]) { const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fq * pitch; bp.Q.value = q; o.connect(bp).connect(g); }
+    g.connect(lp);
+    o.start(t); vib.start(t); o.stop(t + dur + 0.05); vib.stop(t + dur + 0.05);
+    setTimeout(() => out.disconnect(), (dur + 1) * 1000);
+  }
+  /** kan sıçraması */
+  splatter() { const t = this.now; this.flesh(this.sfx, t, 5, 0.4); this.burst(this.sfx, t, 0.3, 'lowpass', 380, 0.5); }
+
   pour(x: number, z: number) {
     const p = this.panner(x, 0.9, z, 3); const t = this.now; const s = this.noiseSrc(); const bp = this.ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 3;
     bp.frequency.setValueAtTime(600, t); bp.frequency.linearRampToValueAtTime(1400, t + 2);

@@ -1,3 +1,5 @@
+/** ölüm sonu senaryoları: morg fırını, testere, benzin, yüzler */
+export type DeathVariant = 'morgue' | 'saw' | 'fuel' | 'faces';
 // Ortak durum tipleri + ağ protokolü
 
 export const PLAYER_COLORS = ['#7fa7c9', '#c98f7f', '#8fc97f', '#c9b97f'];
@@ -50,7 +52,7 @@ export interface WorldState {
   chainCut: boolean;
   gateOpenAt: number;          // ana kapı motoru bitince açılır
   stunUntil: number;
-  ended: null | { reason: 'escape' | 'wipe'; escaped: string[]; left: string[]; time: number };
+  ended: null | { reason: 'escape' | 'wipe'; escaped: string[]; left: string[]; time: number; variant?: DeathVariant };
   time: number;
 }
 

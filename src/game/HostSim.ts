@@ -5,7 +5,7 @@ import { MonsterAI } from './monster';
 import { bfs, lineOfSight } from './pathfinding';
 import { rng } from '../engine/textures';
 import { NOTES } from './story';
-import type { GameEvent, ItemType, LobbyPlayer, PlayerNet, ToClient, ToHost, WorldState } from './types';
+import type { DeathVariant, GameEvent, ItemType, LobbyPlayer, PlayerNet, ToClient, ToHost, WorldState } from './types';
 
 export const BLEED_OUT = 30;   // yerde bu kadar saniye kaldırılmazsan ölürsün
 export const ROOM_TIME = 35;
@@ -86,7 +86,8 @@ export class HostSim {
   }
 
   private get list() { return [...this.players.values()]; }
-  emit(ev: GameEvent) { this.out({ t: 'ev', ev }); }
+  private lastJs = -99; private endAt = 0;
+  emit(ev: GameEvent) { if (ev.e === 'jumpscare') this.lastJs = this.world.time; this.out({ t: 'ev', ev }); }
   private msg(text: string, tone: 'info' | 'warn' | 'radio' = 'info') { this.emit({ e: 'msg', text, tone }); }
   private mh() { return { players: this.list, world: this.world, emit: (e: GameEvent) => this.emit(e), down: (p: PlayerNet) => this.down(p), rand: this.rand }; }
 
@@ -310,9 +311,14 @@ export class HostSim {
       }
       // ayakta kimse kalmadıysa oyun biter
       const standing = list.filter((p) => !p.downed && !p.dead && !p.escaped);
-      if (list.length && standing.length === 0) {
+      // son kişi yakalandıysa önce jumpscare oynasın, sonra bitiş
+      if (list.length && standing.length === 0 && !this.endAt) this.endAt = w.time + (w.time - this.lastJs < 1 ? 3.1 : 0.4);
+      if (standing.length > 0) this.endAt = 0;
+      if (list.length && standing.length === 0 && this.endAt && w.time >= this.endAt) {
         const esc = list.filter((p) => p.escaped).map((p) => p.id);
-        w.ended = { reason: esc.length ? 'escape' : 'wipe', escaped: esc, left: list.filter((p) => !p.escaped).map((p) => p.id), time: w.time };
+        const humans = list.filter((p) => !p.bot).length;
+        const variant: DeathVariant = humans <= 1 ? 'morgue' : w.stage <= 2 ? 'saw' : w.stage >= 4 ? 'fuel' : (this.rand() < 0.5 ? 'faces' : 'morgue');
+        w.ended = { reason: esc.length ? 'escape' : 'wipe', escaped: esc, left: list.filter((p) => !p.escaped).map((p) => p.id), time: w.time, variant };
         w.stage = 5;
         list.forEach((p) => { if (!p.escaped) p.dead = true; });
       }

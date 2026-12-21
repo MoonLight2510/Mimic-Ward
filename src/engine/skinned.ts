@@ -258,8 +258,8 @@ export function buildSkinnedMonster(): MM | null {
   const eyeLight = new THREE.PointLight('#ffd8a0', 0, 0); eyeLight.visible = false;
   let snap = 0, snapT = 0, twitch = 0, phase = 0, tilt = 0, tiltT = 2;
   return {
-    group: g, eyeLight, faceY: faceW.y, faceZ: faceW.z, face,
-    update(t, dt, speed, agitated, scare = false, stunned = false) {
+    group: g, eyeLight, faceY: faceW.y, faceZ: faceW.z, face, hand: bone('R_Hand'), handL: bone('L_Hand'),
+    update(t, dt, speed, agitated, scare = false, stunned = false, pose) {
       const want = stunned || scare ? { idle: 1, walk: 0, run: 0 } : speed > 2.6 ? { idle: 0, walk: 0, run: 1 } : speed > 0.3 ? { idle: 0, walk: 1, run: 0 } : { idle: 1, walk: 0, run: 0 };
       const k = Math.min(1, dt * 6);
       (Object.keys(w) as (keyof typeof w)[]).forEach((n) => { w[n] += (want[n] - w[n]) * k; acts[n].setEffectiveWeight(w[n]); });
@@ -306,6 +306,29 @@ export function buildSkinnedMonster(): MM | null {
         // uzun kollar dizlere kadar sarkık
         aim(bone('L_UpperArm'), D(-0.18, -1, 0.15 + Math.sin(phase * 2) * 0.08), 0.6); aim(bone('R_UpperArm'), D(0.15, -1, 0.1 - Math.sin(phase * 2) * 0.08), 0.6);
         aim(bone('L_Forearm'), D(-0.08, -1, 0.25), 0.5); aim(bone('R_Forearm'), D(0.08, -1, 0.22), 0.5);
+      }
+      if (pose) {
+        // sinematik pozlar (ölüm sahneleri)
+        const k = pose.k ?? 0;
+        if (pose.name === 'drag') {
+          aim(bone('R_UpperArm'), D(0.3, -0.75, -0.6)); aim(bone('R_Forearm'), D(0.15, -0.8, -0.65));
+        } else if (pose.name === 'pour') {
+          aim(bone('R_UpperArm'), D(0.4, -0.15, 1)); aim(bone('R_Forearm'), D(0.25, -0.55 - k * 0.4, 0.75));
+        } else if (pose.name === 'match') {
+          aim(bone('R_UpperArm'), D(0.3, 0.05, 1)); aim(bone('R_Forearm'), D(-0.2, 0.7, 0.8));
+        } else if (pose.name === 'saw') {
+          const up = 0.15 + k * 0.9;
+          aim(bone('R_UpperArm'), D(0.25, up - 0.3, 1)); aim(bone('R_Forearm'), D(0.05, up, 1));
+          aim(bone('L_UpperArm'), D(-0.25, up - 0.35, 1)); aim(bone('L_Forearm'), D(-0.05, up - 0.1, 1));
+        } else if (pose.name === 'lean') {
+          aim(bone('Spine1'), D(0, 1, 1.2)); aim(bone('Spine2'), D(0, 0.6, 1.4));
+          aim(bone('Neck'), D(0, 0.4, 1)); levelHead(0.4, 0.3);
+          aim(bone('L_UpperArm'), D(-0.3, -1, 0.6)); aim(bone('R_UpperArm'), D(0.3, -1, 0.6));
+        } else if (pose.name === 'push') {
+          aim(bone('Spine1'), D(0, 1, 0.8), 0.8);
+          aim(bone('L_UpperArm'), D(-0.2, -0.4, 1)); aim(bone('R_UpperArm'), D(0.2, -0.4, 1));
+          aim(bone('L_Forearm'), D(-0.05, -0.3, 1)); aim(bone('R_Forearm'), D(0.05, -0.3, 1));
+        }
       }
       const open = scare ? 0.58 + Math.random() * 0.07 : agitated ? 0.12 + Math.abs(Math.sin(t * 7)) * 0.14 : 0.0 + Math.max(0, Math.sin(t * 0.8) - 0.6) * 0.12;
       halves[0].rotation.y = -open; halves[1].rotation.y = open;

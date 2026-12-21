@@ -66,6 +66,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
     return (
       <div className="hud cine">
         <div className="letterbox top" /><div className="letterbox bottom" />
+        {!!s.cine.splat && <div className="blood-splat" style={{ opacity: s.cine.splat }} />}
         {s.cine.title && <div className="cine-title">{s.cine.title}{s.cine.sub && <small>{s.cine.sub}</small>}</div>}
         {s.cine.caption && <div className="cine-caption" key={s.cine.caption}>{s.cine.caption}</div>}
         <button className="skip" onClick={onSkip}>{trailer ? 'Menüye dön' : 'Geç'} <kbd>{s.touch ? 'DOKUN' : 'BOŞLUK'}</kbd></button>

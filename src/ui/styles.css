@@ -598,3 +598,15 @@ html, body { overscroll-behavior: none; }
 @media (max-width: 760px) { .end-stats { grid-template-columns: repeat(2, 1fr); } .ending p { font-size: 13px; } }
 .bot-x { margin-left: 6px; width: 26px; height: 26px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.15); background: rgba(210,36,42,0.15); color: #ff8a80; cursor: pointer; font-size: 12px; }
 .bot-x:hover { background: rgba(210,36,42,0.4); color: #fff; }
+
+/* ölüm sahnesi: ekrana sıçrayan kan */
+.blood-splat { position: absolute; inset: 0; pointer-events: none; mix-blend-mode: multiply;
+  background:
+    radial-gradient(ellipse 18% 14% at 22% 30%, rgba(90,0,0,0.95), rgba(90,0,0,0) 70%),
+    radial-gradient(ellipse 9% 22% at 30% 52%, rgba(70,0,0,0.9), rgba(70,0,0,0) 70%),
+    radial-gradient(ellipse 22% 16% at 74% 24%, rgba(100,0,0,0.9), rgba(100,0,0,0) 70%),
+    radial-gradient(ellipse 6% 30% at 78% 55%, rgba(70,0,0,0.85), rgba(70,0,0,0) 70%),
+    radial-gradient(ellipse 14% 10% at 55% 80%, rgba(80,0,0,0.8), rgba(80,0,0,0) 70%),
+    radial-gradient(ellipse 4% 4% at 45% 18%, rgba(60,0,0,0.95), rgba(60,0,0,0) 70%),
+    radial-gradient(ellipse 70% 60% at 50% 50%, rgba(0,0,0,0), rgba(60,0,0,0.6) 100%);
+  transition: opacity 0.15s; }

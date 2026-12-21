@@ -21,6 +21,8 @@ export interface Shot {
   type?: boolean;
   door3?: [number, number];   // asansör kapısı açıklığı (başlangıç → bitiş)
   hidePlayers?: boolean;
+  /** her karede özel sahne kodu (k: 0..1 ilerleme) */
+  act?: (k: number, dt: number, t: number, started: boolean) => void;
 }
 
 export const INTRO: Shot[] = [

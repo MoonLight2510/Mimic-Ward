@@ -32,9 +32,13 @@ function limb(mat: THREE.Material, len: number, r0: number, r1: number, seg = 10
 // ======================================================================
 //  NÖBETÇİ — dikey yarılan yüz, gövdeye gömülü kurban yüzleri, ters dizler
 // ======================================================================
+/** sinematik pozlar: k = 0..1 hareket miktarı */
+export interface MonsterPose { name: 'drag' | 'pour' | 'saw' | 'match' | 'lean' | 'push'; k?: number }
 export interface MonsterModel {
   group: THREE.Group;
-  update(t: number, dt: number, speed: number, agitated: boolean, scare?: boolean, stunned?: boolean): void;
+  update(t: number, dt: number, speed: number, agitated: boolean, scare?: boolean, stunned?: boolean, pose?: MonsterPose): void;
+  /** sağ/sol el kemiği (sinematik eşyalar için) */
+  hand?: THREE.Object3D; handL?: THREE.Object3D;
   eyeLight: THREE.PointLight;
   /** yüzün grup içindeki konumu (jumpscare çerçevelemesi) */
   faceY?: number; faceZ?: number;

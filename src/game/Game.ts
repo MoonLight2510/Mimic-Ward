@@ -9,6 +9,7 @@ import { beamTexture, bloodTextTexture, dotTexture } from '../engine/textures';
 import type { ClientNet, HostNet, Voice } from '../net/Net';
 import { charOf, type CharacterDef } from './characters';
 import { CinematicPlayer, INTRO, TRAILER, type Shot } from './cinematic';
+import { deathShots } from './deathEndings';
 import { BLEED_OUT, GATE_TIME, HostSim, initialWorld } from './HostSim';
 import { SEARCH_TIME, buildInteractables, promptFor, type Interactable } from './interactables';
 import { CELL, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, toCell, wp, zoneAt } from './map';
@@ -36,7 +37,7 @@ export interface HudState {
   objective: { title: string; hint: string; stage: number; glitch: boolean } | null;
   marker: { x: number; y: number; on: boolean; angle: number; dist: number; label: string } | null;
   tutorial: { text: string; keys: string[]; step: number; total: number } | null;
-  cine: { caption: string | null; title: string | null; sub: string | null; skippable: boolean } | null;
+  cine: { caption: string | null; title: string | null; sub: string | null; skippable: boolean; splat?: number } | null;
   messages: HudMsg[];
   subtitle: string | null;
   downed: { bleed: number; max: number } | null;
@@ -765,13 +766,17 @@ export class Game {
     const ld = new THREE.Vector3(); this.camera.getWorldDirection(ld);
     a.setListener(this.camera.position.x, this.camera.position.y, this.camera.position.z, ld.x, ld.y, ld.z);
     a.setListenerPos(this.camera.position.x, this.camera.position.z);
-    this.cineHud = { caption: f.caption, title: f.title, sub: f.sub, skippable: true };
+    if (f.started) this.splat = 0;
+    f.shot.act?.(f.t, dt, t, f.started);
+    this.cineHud = { caption: f.caption, title: f.title, sub: f.sub, skippable: true, splat: this.splat };
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) { this.hudTimer = 0.05; this.emitHud(null, 0); }
   }
+  private splat = 0; private chestLight: THREE.PointLight | null = null;
 
   private update(dt: number, t: number) {
-    if (this.world.ended && this.mode === 'play' && !this.endingStarted && !this.cine) {
+    // jumpscare bitmeden bitiş sinematiği başlamasın
+    if (this.world.ended && this.mode === 'play' && !this.endingStarted && !this.cine && !(this.js && !this.js.fake)) {
       this.endingStarted = true; this.endingCine = true;
       this.leaveHide(); this.flOn = false; this.js = null; this.jsMonster.group.visible = false;
       this.fx.set('uDown', 0); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
@@ -1427,6 +1432,23 @@ export class Game {
     const escNames = e.escaped.map(nameOf);
     const solo = this.lobby.length === 1;
     const c = (cx: number, cz: number, y = 1.6) => wp(cx, cz, y);
+    if (e.reason === 'wipe' && e.variant && e.variant !== 'faces') {
+      const victims = this.lobby.filter((p) => e.left.includes(p.id)).map((p) => ({ id: p.id, name: nameOf(p.id), char: p.char }));
+      const gen = this.items.find((i) => i.kind === 'generator');
+      const fc = new THREE.Vector3(gen ? gen.x : 30, 0, gen ? gen.z : 48);
+      // jeneratörün yanında açık bir nokta
+      let best = fc.clone(), bd = -1;
+      for (let a = 0; a < 8; a++) {
+        const p = fc.clone().add(new THREE.Vector3(Math.cos(a * Math.PI / 4) * 2.6, 0, Math.sin(a * Math.PI / 4) * 2.6));
+        let free = 0; for (let r = 0.5; r < 3; r += 0.5) for (let b = 0; b < 8; b++) { const cc = toCell(p.x + Math.cos(b * 0.785) * r, p.z + Math.sin(b * 0.785) * r); if (!isSolid(cc.cx, cc.cz, this.world.doors)) free++; }
+        const c0 = toCell(p.x, p.z); if (isSolid(c0.cx, c0.cz, this.world.doors)) continue;
+        if (free > bd) { bd = free; best = p; }
+      }
+      return deathShots(e.variant, {
+        scene: this.scene, camera: this.camera, monster: this.monster, audio: this.audio, fx: this.fx,
+        victims, myId: this.myId, fuelCenter: best, setSplat: (v) => { this.splat = v; },
+      });
+    }
     if (e.reason === 'wipe') {
       // Nöbetçi yerdekilerin arasında dolaşır, sonra kameraya (sana) eğilir
       const px = this.pos.x, pz = this.pos.z;
@@ -1440,13 +1462,38 @@ export class Game {
       const yaw = Math.atan2(-best[0], -best[1]);
       const cam = (h: number, look: number): Shot['cam'] => ({ from: [px - best[0] * 0.3, h, pz - best[1] * 0.3], to: [px - best[0] * 0.2, h + 0.05, pz - best[1] * 0.2], lookFrom: [px + best[0] * 4, look, pz + best[1] * 4], lookTo: [px + best[0] * 4, look + 0.1, pz + best[1] * 4], fov: 58, roll: 0.35 });
       void yaw;
-      return [
+      const shots: Shot[] = [
         { dur: 2.2, black: true, title: solo ? 'YERE DÜŞTÜN' : 'AYAKTA KİMSE KALMADI', type: true, sfx: ['drone', 'heartbeat'] },
         { dur: 5.2, cam: cam(0.35, 1.0), monster: { from: [mx(far), mz(far)], to: [mx(1.6), mz(1.6)], speed: 1.1, agitated: true }, caption: solo ? 'Fener elinden kayıp gitti. Ayak sesleri yaklaşıyor.' : 'Herkes yerde. Nöbetçi aranızda geziniyor... birini seçiyor.', sfx: ['moan'] },
         { dur: 1.7, cam: { from: [px, 0.4, pz], to: [px, 0.5, pz], lookFrom: [px + best[0] * 0.9, 1.75, pz + best[1] * 0.9], lookTo: [px + best[0] * 0.9, 1.9, pz + best[1] * 0.9], fov: 40, shake: 1, roll: 0.2 },
           monster: { from: [mx(1.05), mz(1.05)], to: [mx(0.95), mz(0.95)], speed: 0, agitated: true, scare: true, faceCam: true }, glitch: 0.85, flash: true, sfx: ['scream'] },
         { dur: 4.2, black: true, title: solo ? 'ÖLDÜN' : 'HEPİNİZ ÖLDÜNÜZ', sub: 'Gece yeniden başlıyor...', sfx: ['boom', 'droneOff'] },
       ];
+      if (e.variant === 'faces') {
+        // yüzler: göğsündeki kurban yüzlerine sizinkiler eklenir
+        const all = e.left.map(nameOf);
+        const mxw = px + best[0] * 1.15, mzw = pz + best[1] * 1.15;
+        shots.splice(3, 1,
+          { dur: 6.0, caption: 'Göğsündeki yüzler kıpırdıyordu. Aralarında yenileri vardı... sizinkiler.', sfx: ['moan'],
+            act: (k, dt, t, started) => {
+              const m = this.monster; m.group.visible = true; m.group.position.set(mxw, 0, mzw);
+              m.group.rotation.set(0, Math.atan2(px - mxw, pz - mzw), 0); m.update(t, dt, 0, false, false);
+              const d = 1.0 - k * 0.5;
+              m.group.updateMatrixWorld(true);
+              const fy = m.face ? m.face.getWorldPosition(new THREE.Vector3()).y : 2.2;
+              const cy = fy - 0.38 - k * 0.1;   // göğüs hizası
+              this.camera.position.set(mxw - best[0] * d + (Math.random() - 0.5) * 0.004, cy + 0.05, mzw - best[1] * d);
+              this.camera.lookAt(mxw, cy, mzw);
+              // yerde düşmüş fenerin titrek ışığı göğsü aydınlatır
+              if (!this.chestLight) { this.chestLight = new THREE.PointLight('#ffe6c0', 0, 4, 1.5); this.scene.add(this.chestLight); }
+              this.chestLight.position.set(mxw - best[0] * 0.5, cy - 0.5, mzw - best[1] * 0.5);
+              this.chestLight.intensity = 5 + Math.random() * 1.5; this.camera.fov = 50; this.camera.updateProjectionMatrix();
+              if (started) all.forEach((n, i) => setTimeout(() => this.audio.whisperName(n), 600 + i * 1300));
+              this.fx.set('uBlack', k > 0.85 ? (k - 0.85) / 0.15 : 0.1);
+            } },
+          { dur: 4.2, black: true, title: solo ? 'ONA KATILDIN' : 'ONA KATILDINIZ', sub: 'Gece yeniden başlıyor...', sfx: ['boom', 'droneOff'] });
+      }
+      return shots;
     }
     // kaçış: avludan ana kapıya bakış — Nöbetçi eşikte durur
     const shots: Shot[] = [

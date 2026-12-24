@@ -238,7 +238,7 @@ export function buildSkinnedMonster(): MM | null {
     b.updateWorldMatrix(false, false);
   };
   // açılan kafanın iki yarısı arasında gerilen et/salya telleri
-  const strandMat = new THREE.MeshStandardMaterial({ color: '#4a0608', roughness: 0.12 });
+  const strandMat = new THREE.MeshStandardMaterial({ color: '#2a0304', roughness: 0.1, transparent: true, opacity: 0.85 });
   const strands: { a: THREE.Object3D; b: THREE.Object3D; m: THREE.Mesh[] }[] = [];
   if (halves[0] && halves[1]) {
     const cyl = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true); cyl.translate(0, 0.5, 0); cyl.rotateX(Math.PI / 2);
@@ -249,7 +249,7 @@ export function buildSkinnedMonster(): MM | null {
       const y = -0.08 + i * 0.022 + Math.random() * 0.01, z = -0.13 - Math.random() * 0.06;
       const a = ea ?? new THREE.Object3D(); if (!ea) { a.position.set(0.004, y, z); halves[0].add(a); }
       const b = eb ?? new THREE.Object3D(); if (!eb) { b.position.set(-0.004, y + (Math.random() - 0.5) * 0.03, z + (Math.random() - 0.5) * 0.02); halves[1].add(b); }
-      const r = 0.0012 + Math.random() * 0.002;
+      const r = 0.0005 + Math.random() * 0.0009;
       const m = [0, 1].map(() => { const mm = new THREE.Mesh(cyl, strandMat); mm.scale.set(r, r, 1); mm.frustumCulled = false; mm.visible = false; g.add(mm); return mm; });
       strands.push({ a, b, m });
     }

@@ -1311,6 +1311,7 @@ export class Game {
     const a = this.audio;
     const crossed = (x: number) => prev < x && js.t >= x;
     const R = Math.random;
+    const EYE = 1.6;   // yakalandığın an ayaktasın (yere düşüş sona doğru)
 
     if (js.fake) {
       jm.group.visible = js.t < 0.3;
@@ -1326,7 +1327,7 @@ export class Game {
       let d = tgt - this.yaw; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2;
       this.yaw += d * Math.min(1, dt * 22);
     }
-    let camRoll = 0, eyeY = this.eye, shake = 0.2, fov = 72, pitch = 0;
+    let camRoll = 0, eyeY = EYE, shake = 0.2, fov = 72, pitch = 0;
     // zaman çizelgesi: karanlık → yüzü burnunun dibinde, sessizce ağzını açar → atılır ve seni tutar
     // → sessiz karanlık → ikinci atak → yere düşüş
     const T1 = 0.25, T2 = 0.95, T3 = 2.0, T4 = 2.35, T5 = 3.1, TE = 3.95;
@@ -1359,7 +1360,7 @@ export class Game {
       jm.update(t, dt, 0, true, true, false, { name: 'loom' });
       this.frameFace(jm, (R() - 0.5) * 0.06, 0.02 + Math.sin(js.t * 50) * 0.03 - grab * 0.03, -(0.95 - k * 0.45 - grab * 0.15));
       shake = 0.3 + grab * 0.25; fov = 62 - Math.min(1, (js.t - T2) / 0.3) * 22;
-      eyeY = this.eye + grab * 0.22;                 // seni yerden kaldırır
+      eyeY = EYE + grab * 0.22;                 // seni yerden kaldırır
       pitch = grab * 0.12 + Math.sin(js.t * 31) * 0.05 * grab;
       const strobe = Math.floor(js.t * 18) % 2 === 0;
       this.fx.flashColor(0.95, 0.05, 0.03);
@@ -1373,7 +1374,7 @@ export class Game {
       if (crossed(T3 + 0.12)) a.heartbeat(0.8);
       jm.group.visible = false;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 1);
-      jsLight.intensity = 0; shake = 0.015; fov = 46; eyeY = this.eye + 0.2;
+      jsLight.intensity = 0; shake = 0.015; fov = 46; eyeY = EYE + 0.2;
     } else if (js.t < T5) {
       // 4) burnunun dibinde ikinci atak, beyaz flaş, yere fırlatılma
       if (crossed(T4)) { a.secondShriek(); this.shake = 1; this.vib([60, 20, 300, 40, 500]); }
@@ -1388,7 +1389,7 @@ export class Game {
       this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.12 + (R() < 0.15 ? 0.5 : 0));
       jsLight.intensity = 8;
       const f = Math.min(1, (js.t - T4 - 0.3) / 0.4);
-      if (f > 0) { camRoll = 1.3 * f; eyeY = this.eye + 0.2 - (this.eye + 0.2 - 0.3) * f; pitch = -0.3 * f; }
+      if (f > 0) { camRoll = 1.3 * f; eyeY = EYE + 0.2 - (EYE + 0.2 - 0.3) * f; pitch = -0.3 * f; }
     } else {
       // 5) yerde — kararma; sadece nefes
       jm.group.visible = false;

@@ -84,8 +84,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
           monL(t, dt, 0.05, z - 1.75, Math.PI, 1.0, false, false, { name: 'drag' });
           cam(camera, M(0.12, 0.3 + bob, z), M(0, 1.75 - k * 0.3, z - 2.6), 68, 0.4, Math.sin(t * 3.5) * 0.12);
           // göz kırpma: açılıyor, ara ara kararıyor
-          const blink = k < 0.15 ? 1 - k / 0.15 : (Math.abs(k - 0.48) < 0.04 || Math.abs(k - 0.8) < 0.03) ? 0.95 : 0.12;
-          black(blink);
+          black(k < 0.15 ? 1 - k / 0.15 : 0.12);
           dragT -= dt; if (dragT <= 0) { dragT = 0.55; a.drag(); }
         },
       },
@@ -98,7 +97,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
           const stop = k > 0.7;
           monL(t, dt, 0.05, mz, stop ? yawTo(0.05, mz, 0.1, z) : Math.PI, stop ? 0 : 1.0, stop, false, stop ? undefined : { name: 'drag' });
           cam(camera, M(0.12, 0.3, z), M(0, lerp(2.6, 1.9, k), z - 1.6), 70, 0.3, Math.sin(t * 3) * 0.1);
-          black(Math.abs(k - 0.35) < 0.03 ? 0.9 : 0.1);
+          black(0.1);
           dragT -= dt; if (!stop && dragT <= 0) { dragT = 0.55; a.drag(); }
           if (k > 0.7 && k - dt / 4.5 <= 0.7) a.snarl();
         },

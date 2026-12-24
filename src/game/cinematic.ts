@@ -89,12 +89,13 @@ export class CinematicPlayer {
       if (m.faceCam && cam) yaw = Math.atan2(cam.pos[0] - x, cam.pos[2] - z);
       monster = { x, z, yaw, speed: m.speed, agitated: !!m.agitated, scare: !!m.scare };
     }
-    const fadeIn = Math.min(1, this.t / 0.5), fadeOut = Math.min(1, (s.dur - this.t) / 0.5);
+    const first = this.i === 0 || !!this.shots[this.i - 1]?.black, last = this.i === this.shots.length - 1 || !!this.shots[this.i + 1]?.black;
+    const fadeIn = first ? Math.min(1, this.t / 0.4) : 1, fadeOut = last ? Math.min(1, (s.dur - this.t) / 0.4) : 1;
     let title = s.title ?? null;
     if (s.type && title) title = title.slice(0, Math.ceil(title.length * Math.min(1, k * 1.8)));
     // göz kırpma kapalı: yerine yumuşak kararma/aydınlanma
     const lids = 0;
-    const lidFade = s.lids ? Math.max(0, (s.lids[0] + (s.lids[1] - s.lids[0]) * Math.min(1, k * 1.2)) * 0.85) : 0;
+    const lidFade = 0;
     return {
       shot: s, index: this.i, t: k, cam, monster, caption: s.caption ?? null, title, sub: s.sub ?? null,
       black: s.black ? 1 : Math.max(1 - Math.min(fadeIn, fadeOut), lidFade), lids,

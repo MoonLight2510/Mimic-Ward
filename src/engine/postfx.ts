@@ -56,10 +56,6 @@ const HorrorShader = {
       if (uGlitch > 0.5 && rand(vec2(floor(uTime * 20.0))) > 0.8) col = vec3(1.0) - col; // negatif flaş
       col = mix(col, uFlashColor, uFlash);
       col *= 1.0 - uBlack;
-      // göz kapakları (uyanma)
-      float lid = abs(vUv.y - 0.5) * 2.0;
-      float open = 1.15 - uLids * 1.2;
-      col *= 1.0 - smoothstep(open - 0.15, open, lid);
       gl_FragColor = vec4(col, 1.0);
     }
   `,

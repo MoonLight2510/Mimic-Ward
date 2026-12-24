@@ -179,7 +179,7 @@ kbd { display: inline-flex; align-items: center; justify-content: center; min-wi
 .file { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.65); }
 .file pre { background: #dcd3b6; color: #241e12; padding: 28px 32px; font-family: var(--type); font-size: 15px; line-height: 1.55; box-shadow: 0 0 80px #000; transform: rotate(0.8deg);
   background-image: radial-gradient(circle at 80% 20%, rgba(120,80,30,0.35), transparent 30%), radial-gradient(circle at 10% 90%, rgba(100,20,10,0.3), transparent 20%); }
-.js-overlay { position: absolute; inset: 0; background: radial-gradient(circle, transparent 25%, rgba(150,0,0,0.6)); animation: blink 0.09s infinite; }
+.js-overlay { position: absolute; inset: 0; background: radial-gradient(circle, transparent 35%, rgba(110,0,0,0.45)); }
 .downed { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: #f0b8a8; text-shadow: 0 0 10px #000; font-size: 15px; }
 .downed .big, .center-overlay .big { font-family: var(--display); font-size: 84px; letter-spacing: 0.2em; color: var(--red); text-shadow: 0 0 40px rgba(210,0,0,0.6); line-height: 1; }
 .center-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; background: rgba(0,0,0,0.78); text-align: center; padding: 20px; z-index: 10; backdrop-filter: blur(4px); }

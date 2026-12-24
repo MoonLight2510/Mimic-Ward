@@ -156,7 +156,8 @@ export class Game {
   private hands: ReturnType<typeof buildViewHands>;
   private gun: THREE.Group;
   private muzzle: THREE.PointLight;
-  private remote = new Map<string, { m: PlayerModel; tx: number; tz: number; tyaw: number; stepAcc: number; lx: number; lz: number; animAcc?: number }>();
+  private remote = new Map<string, { m: PlayerModel; tx: number; tz: number; tyaw: number; stepAcc: number; lx: number; lz: number; animAcc?: number; buf: Snap[]; spd: number }>();
+  private monBuf: Snap[] = []; private monSpd = 0;
   private monster: MonsterModel;
   private jsMonster: MonsterModel;
   private lightPool: THREE.PointLight[] = [];
@@ -373,12 +374,14 @@ export class Game {
         if (!r) {
           const m2 = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4]);
           this.scene.add(m2.group);
-          r = { m: m2, tx: p.x, tz: p.z, tyaw: p.yaw, stepAcc: 0, lx: p.x, lz: p.z };
+          r = { m: m2, tx: p.x, tz: p.z, tyaw: p.yaw, stepAcc: 0, lx: p.x, lz: p.z, buf: [], spd: 0 };
           m2.group.position.set(p.x, 0, p.z);
           this.remote.set(p.id, r);
         }
         r.tx = p.x; r.tz = p.z; r.tyaw = p.yaw;
+        pushSnap(r.buf, p.x, p.z, p.yaw);
       }
+      pushSnap(this.monBuf, m.monster.x, m.monster.z, m.monster.yaw);
       for (const [id, r] of this.remote) if (!seen.has(id)) { this.scene.remove(r.m.group); this.remote.delete(id); this.snapPlayers.delete(id); }
     } else if (m.t === 'ev') this.onEvent(m.ev);
   }
@@ -988,16 +991,21 @@ export class Game {
     for (const [id, r] of this.remote) {
       const p = this.snapPlayers.get(id); if (!p) continue;
       const g = r.m.group;
-      const k = Math.min(1, dt * 10);
-      g.position.x += (r.tx - g.position.x) * k; g.position.z += (r.tz - g.position.z) * k;
-      let dy = r.tyaw - g.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
-      g.rotation.y += dy * k;
+      const px0 = g.position.x, pz0 = g.position.z;
+      const ip = sampleSnap(r.buf);
+      if (ip) { g.position.x = ip.x; g.position.z = ip.z; }
+      let dy = (ip ? ip.yaw : r.tyaw) - g.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      g.rotation.y += dy * Math.min(1, dt * 14);
+      // yürüme/koşma animasyonu gerçek hıza göre (ağ titremesinde yürü-dur yapmaz)
+      const v = dt > 0 ? Math.hypot(g.position.x - px0, g.position.z - pz0) / dt : 0;
+      r.spd += (Math.min(8, v) - r.spd) * Math.min(1, dt * 6);
       g.visible = (!p.escaped || !!w.ended) && !w.hidden[p.id];
       const rd = Math.hypot(g.position.x - this.camera.position.x, g.position.z - this.camera.position.z);
       if (rd > (this.lowGfx ? 26 : 40)) g.visible = false;
       r.animAcc = (r.animAcc ?? 0) + dt;
-      const every = !g.visible ? 0.5 : rd > 14 || !this.inView(g.position) ? 0.12 : 0;
-      if (r.animAcc >= every) { r.m.update(r.animAcc, p.moving && !p.dead, p.run, p.crouch, p.downed || p.dead, p.pitch); r.animAcc = 0; }
+      const every = !g.visible ? 0.5 : !this.inView(g.position) ? 0.1 : 0;
+      const mv = r.spd > 0.45 && !p.dead;
+      if (r.animAcc >= every) { r.m.update(r.animAcc, mv, mv && (p.run || r.spd > 3.4), p.crouch, p.downed || p.dead, p.pitch); r.animAcc = 0; }
       r.m.flash.intensity = p.fl && !p.downed ? 45 : 0;
       (r.m.flashLens.material as THREE.MeshBasicMaterial).color.setScalar(p.fl ? 1 : 0.1);
       const moved = Math.hypot(g.position.x - r.lx, g.position.z - r.lz);
@@ -1007,17 +1015,20 @@ export class Game {
 
     // canavar
     const mg = this.monster.group;
-    const mk = Math.min(1, dt * 8);
-    mg.position.x += (this.monsterNet.x - mg.position.x) * mk;
-    mg.position.z += (this.monsterNet.z - mg.position.z) * mk;
-    let my = this.monsterNet.yaw - mg.rotation.y; while (my > Math.PI) my -= Math.PI * 2; while (my < -Math.PI) my += Math.PI * 2;
-    mg.rotation.y += my * mk;
+    const mi = sampleSnap(this.monBuf);
+    const mx0 = mg.position.x, mz0 = mg.position.z;
+    if (mi) { mg.position.x = mi.x; mg.position.z = mi.z; }
+    else { const mk = Math.min(1, dt * 8); mg.position.x += (this.monsterNet.x - mg.position.x) * mk; mg.position.z += (this.monsterNet.z - mg.position.z) * mk; }
+    let my = (mi ? mi.yaw : this.monsterNet.yaw) - mg.rotation.y; while (my > Math.PI) my -= Math.PI * 2; while (my < -Math.PI) my += Math.PI * 2;
+    mg.rotation.y += my * Math.min(1, dt * 12);
+    const mv2 = dt > 0 ? Math.hypot(mg.position.x - mx0, mg.position.z - mz0) / dt : 0;
+    this.monSpd += (Math.min(9, mv2) - this.monSpd) * Math.min(1, dt * 5);
     const stunned = this.monsterNet.mode === 'stunned';
     const agitated = this.monsterNet.mode === 'chase' || this.monsterNet.mode === 'hunt';
     const mDist = Math.hypot(mg.position.x - this.camera.position.x, mg.position.z - this.camera.position.z);
     this.mAnimAcc += dt;
-    const mEvery = mDist > 24 ? 0.25 : mDist > 12 || !this.inView(mg.position) ? 0.08 : 0;
-    if (this.mAnimAcc >= mEvery) { this.monster.update(t, this.mAnimAcc, this.monsterNet.speed, agitated, false, stunned); this.mAnimAcc = 0; }
+    const mEvery = !this.inView(mg.position) ? (mDist > 24 ? 0.25 : 0.1) : 0;
+    if (this.mAnimAcc >= mEvery) { this.monster.update(t, this.mAnimAcc, this.monSpd, agitated, false, stunned); this.mAnimAcc = 0; }
     mg.visible = !this.js && mDist < (this.lowGfx ? 26 : 40);
 
     const mdist = Math.hypot(mg.position.x - this.pos.x, mg.position.z - this.pos.z);
@@ -1260,9 +1271,9 @@ export class Game {
       jm.update(t, dt, 0, false, false, false, { name: 'none', jaw: 0.05 + k * k * 0.75 });
       this.frameFace(jm, 0, -0.02, -0.62 + k * 0.08);
       shake = 0.012; fov = 58 - k * 6;
-      const on = k < 0.12 ? (R() < 0.5 ? 1 : 0) : k < 0.2 ? 1 : R() < 0.05 ? 0 : 1;   // titrek fener
+      const on = 1;
       jsLight.color.set('#fff1dc'); jsLight.intensity = on * (1.1 + k * 1.4);
-      this.fx.set('uBlack', on ? 0.35 : 0.92); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
+      this.fx.set('uBlack', Math.max(0.35, 0.9 - k * 4)); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
     } else if (js.t < T3) {
       // 2) çığlıkla atılır, seni yakalayıp sarsar
       if (crossed(T2)) { a.scream(); a.monsterHowl(1); this.shake = 0.7; this.vib([150, 30, 250]); }
@@ -1277,8 +1288,8 @@ export class Game {
       pitch = grab * 0.12 + Math.sin(js.t * 31) * 0.05 * grab;
       const strobe = Math.floor(js.t * 18) % 2 === 0;
       this.fx.flashColor(0.95, 0.05, 0.03);
-      this.fx.set('uFlash', js.t < T2 + 0.06 ? 0.55 : strobe ? 0.14 : 0.03);
-      this.fx.set('uBlack', strobe ? 0 : 0.4);
+      this.fx.set('uFlash', js.t < T2 + 0.06 ? 0.55 : 0.06 + (strobe ? 0.04 : 0));
+      this.fx.set('uBlack', 0);
       this.fx.set('uGlitch', js.t < T2 + 0.08 ? 0.7 : 0.08 + (R() < 0.1 ? 0.5 : 0));
       jsLight.color.set('#ffc9a8'); jsLight.intensity = R() < 0.75 ? 9 : 1.5;
     } else if (js.t < T4) {
@@ -1389,7 +1400,7 @@ export class Game {
       const nearMonster = monsterActive > 0 && Math.hypot(f.x - mpos.x, f.z - mpos.z) < 7;
       let lv = 1;
       if (f.kind === 1 || nearMonster) {
-        const n = Math.sin(t * 13 + f.phase) * Math.sin(t * 7.3 + f.phase * 2) + Math.sin(t * 31 + f.phase * 3) * 0.3;
+        const n = Math.sin(t * 4.2 + f.phase) * Math.sin(t * 2.3 + f.phase * 2) + Math.sin(t * 9 + f.phase * 3) * 0.15;
         lv = n > (nearMonster ? 0.1 : 0.55) ? 0.06 : 1;
         if (!nearMonster && Math.sin(t * 0.3 + f.phase) > 0.85) lv = 0.12;
       } else if (Math.random() < 0.003) lv = 0.4;
@@ -1642,4 +1653,34 @@ export class Game {
     this.renderer.dispose();
     this.renderer.domElement.remove();
   }
+}
+
+/** ağ görüntüsü: alındığı yerel zaman + konum */
+interface Snap { t: number; x: number; z: number; yaw: number }
+const INTERP_DELAY = 110;   // ms — bir sonraki paket gelmeden önce bile akıcı
+function pushSnap(buf: Snap[], x: number, z: number, yaw: number) {
+  const t = performance.now();
+  const last = buf[buf.length - 1];
+  if (last && Math.hypot(x - last.x, z - last.z) > 4) buf.length = 0;   // ışınlanma (havalandırma, yeniden başlama)
+  buf.push({ t, x, z, yaw });
+  while (buf.length > 12) buf.shift();
+}
+function sampleSnap(buf: Snap[]): { x: number; z: number; yaw: number } | null {
+  if (!buf.length) return null;
+  const rt = performance.now() - INTERP_DELAY;
+  if (buf.length === 1 || rt <= buf[0].t) return buf[0];
+  for (let i = buf.length - 1; i > 0; i--) {
+    const a = buf[i - 1], b = buf[i];
+    if (rt >= a.t) {
+      if (rt > b.t) {
+        // paket gecikti: en fazla 150 ms ileri tahmin
+        const dt = Math.min(150, rt - b.t) / Math.max(1, b.t - a.t);
+        return { x: b.x + (b.x - a.x) * dt, z: b.z + (b.z - a.z) * dt, yaw: b.yaw };
+      }
+      const k = (rt - a.t) / Math.max(1, b.t - a.t);
+      let dy = b.yaw - a.yaw; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
+      return { x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, yaw: a.yaw + dy * k };
+    }
+  }
+  return buf[0];
 }

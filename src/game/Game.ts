@@ -156,12 +156,21 @@ export class Game {
   private hands: ReturnType<typeof buildViewHands>;
   private gun: THREE.Group;
   private muzzle: THREE.PointLight;
-  private remote = new Map<string, { m: PlayerModel; tx: number; tz: number; tyaw: number; stepAcc: number; lx: number; lz: number }>();
+  private remote = new Map<string, { m: PlayerModel; tx: number; tz: number; tyaw: number; stepAcc: number; lx: number; lz: number; animAcc?: number }>();
   private monster: MonsterModel;
   private jsMonster: MonsterModel;
   private lightPool: THREE.PointLight[] = [];
   /** telefon / düşük ayar: ağır efektler kapalı */
   private lowGfx = false;
+  private mAnimAcc = 0;
+  private _frus = new THREE.Frustum(); private _pm = new THREE.Matrix4(); private _frusT = -1; private _sph = new THREE.Sphere(new THREE.Vector3(), 1.6);
+  /** nokta kameranın görüş alanında mı (karede bir kez hesaplanır) */
+  private inView(p: THREE.Vector3) {
+    const now = this.clock.elapsedTime;
+    if (this._frusT !== now) { this._frusT = now; this._pm.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse); this._frus.setFromProjectionMatrix(this._pm); }
+    this._sph.center.set(p.x, 1.1, p.z);
+    return this._frus.intersectsSphere(this._sph);
+  }
   /** uzaktaki eşyaları gizle (telefonda çizim yükünü büyük ölçüde azaltır) */
   private cullList: { o: THREE.Object3D; x: number; z: number }[] | null = null; private cullT = 0;
   private cullFar(dt: number) {
@@ -284,13 +293,13 @@ export class Game {
     const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.5, 16, 1, true), this.beaconMat); bm.position.y = 1.75; bm.rotation.x = Math.PI; this.beacon.add(bm);
     this.beacon.visible = false; this.scene.add(this.beacon);
 
-    const N = this.touch ? 200 : 450; const dp = new Float32Array(N * 3);
+    const N = this.touch ? 120 : 450; const dp = new Float32Array(N * 3);
     for (let i = 0; i < N * 3; i++) dp[i] = (Math.random() - 0.5) * 12;
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.014, color: '#d8d0c0', transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false; this.scene.add(this.dust);
 
-    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.lowGfx ? 0 : 4, !this.lowGfx);
+    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.lowGfx ? 0 : 4, !this.lowGfx, !this.lowGfx);
     this.fx.setSize(container.clientWidth, container.clientHeight);
     if (this.touch) this.fx.bloom.enabled = false;
 
@@ -984,7 +993,11 @@ export class Game {
       let dy = r.tyaw - g.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
       g.rotation.y += dy * k;
       g.visible = (!p.escaped || !!w.ended) && !w.hidden[p.id];
-      r.m.update(dt, p.moving && !p.dead, p.run, p.crouch, p.downed || p.dead, p.pitch);
+      const rd = Math.hypot(g.position.x - this.camera.position.x, g.position.z - this.camera.position.z);
+      if (rd > (this.lowGfx ? 26 : 40)) g.visible = false;
+      r.animAcc = (r.animAcc ?? 0) + dt;
+      const every = !g.visible ? 0.5 : rd > 14 || !this.inView(g.position) ? 0.12 : 0;
+      if (r.animAcc >= every) { r.m.update(r.animAcc, p.moving && !p.dead, p.run, p.crouch, p.downed || p.dead, p.pitch); r.animAcc = 0; }
       r.m.flash.intensity = p.fl && !p.downed ? 45 : 0;
       (r.m.flashLens.material as THREE.MeshBasicMaterial).color.setScalar(p.fl ? 1 : 0.1);
       const moved = Math.hypot(g.position.x - r.lx, g.position.z - r.lz);
@@ -1001,8 +1014,11 @@ export class Game {
     mg.rotation.y += my * mk;
     const stunned = this.monsterNet.mode === 'stunned';
     const agitated = this.monsterNet.mode === 'chase' || this.monsterNet.mode === 'hunt';
-    this.monster.update(t, dt, this.monsterNet.speed, agitated, false, stunned);
-    mg.visible = !this.js;
+    const mDist = Math.hypot(mg.position.x - this.camera.position.x, mg.position.z - this.camera.position.z);
+    this.mAnimAcc += dt;
+    const mEvery = mDist > 24 ? 0.25 : mDist > 12 || !this.inView(mg.position) ? 0.08 : 0;
+    if (this.mAnimAcc >= mEvery) { this.monster.update(t, this.mAnimAcc, this.monsterNet.speed, agitated, false, stunned); this.mAnimAcc = 0; }
+    mg.visible = !this.js && mDist < (this.lowGfx ? 26 : 40);
 
     const mdist = Math.hypot(mg.position.x - this.pos.x, mg.position.z - this.pos.z);
     const los = mdist < 26 && lineOfSight(this.pos.x, this.pos.z, mg.position.x, mg.position.z, w.doors);
@@ -1098,7 +1114,7 @@ export class Game {
     this.fx.set('uDown', this.dead ? 0.35 : this.downed && !this.js ? 0.55 + Math.min(0.4, (now - this.downedAt) / 1000 / BLEED_OUT * 0.4) : 0);
 
     this.hudTimer -= dt;
-    if (this.hudTimer <= 0) { this.hudTimer = this.touch ? 0.1 : 0.066; this.emitHud(tgt?.text ?? null, danger, obj); }
+    if (this.hudTimer <= 0) { this.hudTimer = this.touch ? 0.15 : 0.066; this.emitHud(tgt?.text ?? null, danger, obj); }
   }
 
   // ---------------------------------------------------------------- akıl & halüsinasyonlar

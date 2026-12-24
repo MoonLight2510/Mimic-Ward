@@ -1241,66 +1241,81 @@ export class Game {
       this.yaw += d * Math.min(1, dt * 22);
     }
     let camRoll = 0, eyeY = this.eye, shake = 0.2, fov = 72, pitch = 0;
-    if (js.t < 0.22) {
-      // 0) hırıltı + karanlık — "arkanda"
-      if (crossed(0)) { a.duck(0.18); a.wetBreath(); a.reverseRise(0.2); }
-      if (js.t > 0.05 && prev <= 0.05) a.snarl();
+    // zaman çizelgesi: karanlık → yüzü burnunun dibinde, sessizce ağzını açar → atılır ve seni tutar
+    // → sessiz karanlık → ikinci atak → yere düşüş
+    const T1 = 0.25, T2 = 0.95, T3 = 2.0, T4 = 2.35, T5 = 3.1, TE = 3.95;
+    if (js.t < T1) {
+      // 0) karanlık; kulağının dibinde ıslak nefes
+      if (crossed(0)) { a.duck(0.2); a.wetBreath(); }
       jm.group.visible = false;
-      this.fx.set('uBlack', 0.92); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0.15);
-      jsLight.intensity = 0; shake = 0.05; fov = 64;
-    } else if (js.t < 1.25) {
-      // 1) yüzüne atılır, seni yakalayıp sarsar
-      if (crossed(0.22)) { a.scream(); a.monsterHowl(0.9); this.shake = 0.6; this.vib([120, 30, 200]); }
-      const k = Math.min(1, (js.t - 0.22) / 0.09);
-      const grab = Math.max(0, (js.t - 0.6) / 0.65);
+      this.fx.set('uBlack', 0.94); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0.1);
+      jsLight.intensity = 0; shake = 0.03; fov = 64;
+    } else if (js.t < T2) {
+      // 1) fener titreyerek yanar: yüzü 60 cm önünde, kıpırtısız; ağzı yavaşça açılır
+      const k = (js.t - T1) / (T2 - T1);
+      if (crossed(T1)) { a.heartbeat(1); a.reverseRise(T2 - T1); }
+      if (crossed(T1 + 0.3)) a.snarl();
+      jm.group.visible = true;
+      jm.group.rotation.set(0, 0, 0.18 + k * 0.25);          // kafa yavaşça yana yatar
+      jm.update(t, dt, 0, false, false, false, { name: 'none', jaw: 0.05 + k * k * 0.75 });
+      this.frameFace(jm, 0, -0.02, -0.62 + k * 0.08);
+      shake = 0.012; fov = 58 - k * 6;
+      const on = k < 0.12 ? (R() < 0.5 ? 1 : 0) : k < 0.2 ? 1 : R() < 0.05 ? 0 : 1;   // titrek fener
+      jsLight.color.set('#fff1dc'); jsLight.intensity = on * (1.1 + k * 1.4);
+      this.fx.set('uBlack', on ? 0.35 : 0.92); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
+    } else if (js.t < T3) {
+      // 2) çığlıkla atılır, seni yakalayıp sarsar
+      if (crossed(T2)) { a.scream(); a.monsterHowl(1); this.shake = 0.7; this.vib([150, 30, 250]); }
+      const k = Math.min(1, (js.t - T2) / 0.08);
+      const grab = Math.max(0, (js.t - T2 - 0.38) / 0.65);
       jm.group.visible = true;
       jm.group.rotation.set(0, (R() - 0.5) * 0.08, (R() - 0.5) * 0.3);
       jm.update(t, dt, 0, true, true);
-      this.frameFace(jm, (R() - 0.5) * 0.06, 0.02 + Math.sin(js.t * 50) * 0.03 - grab * 0.03, -(1.6 - k * 0.75 - grab * 0.4));
-      shake = 0.28 + grab * 0.25; fov = 70 - Math.min(1, (js.t - 0.22) / 0.4) * 30;
+      this.frameFace(jm, (R() - 0.5) * 0.06, 0.02 + Math.sin(js.t * 50) * 0.03 - grab * 0.03, -(0.95 - k * 0.45 - grab * 0.15));
+      shake = 0.3 + grab * 0.25; fov = 62 - Math.min(1, (js.t - T2) / 0.3) * 22;
       eyeY = this.eye + grab * 0.22;                 // seni yerden kaldırır
       pitch = grab * 0.12 + Math.sin(js.t * 31) * 0.05 * grab;
-      const strobe = Math.floor(js.t * 20) % 2 === 0;
+      const strobe = Math.floor(js.t * 18) % 2 === 0;
       this.fx.flashColor(0.95, 0.05, 0.03);
-      this.fx.set('uFlash', strobe ? 0.16 : 0.03);
-      this.fx.set('uBlack', strobe ? 0 : 0.45);
-      this.fx.set('uGlitch', js.t < 0.3 ? 0.8 : 0.1 + (R() < 0.12 ? 0.6 : 0));
+      this.fx.set('uFlash', js.t < T2 + 0.06 ? 0.55 : strobe ? 0.14 : 0.03);
+      this.fx.set('uBlack', strobe ? 0 : 0.4);
+      this.fx.set('uGlitch', js.t < T2 + 0.08 ? 0.7 : 0.08 + (R() < 0.1 ? 0.5 : 0));
       jsLight.color.set('#ffc9a8'); jsLight.intensity = R() < 0.75 ? 9 : 1.5;
-    } else if (js.t < 1.6) {
-      // 2) ani sessizlik ve karanlık (sadece kalp)
-      if (crossed(1.25)) a.duck(0.36);
-      if (crossed(1.38)) a.heartbeat(0.8);
+    } else if (js.t < T4) {
+      // 3) ani sessizlik ve karanlık (sadece kalp)
+      if (crossed(T3)) a.duck(0.36);
+      if (crossed(T3 + 0.12)) a.heartbeat(0.8);
       jm.group.visible = false;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 1);
       jsLight.intensity = 0; shake = 0.015; fov = 46; eyeY = this.eye + 0.2;
-    } else if (js.t < 2.35) {
-      // 3) burnunun dibinde ikinci atak, beyaz flaş, yere fırlatılma
-      if (crossed(1.6)) { a.secondShriek(); this.shake = 1; this.vib([60, 20, 300, 40, 500]); }
-      const k = Math.min(1, (js.t - 1.6) / 0.06);
+    } else if (js.t < T5) {
+      // 4) burnunun dibinde ikinci atak, beyaz flaş, yere fırlatılma
+      if (crossed(T4)) { a.secondShriek(); this.shake = 1; this.vib([60, 20, 300, 40, 500]); }
+      const k = Math.min(1, (js.t - T4) / 0.06);
       jm.group.visible = true;
       jm.group.rotation.set(0.1, 0, 0.6 + (R() - 0.5) * 0.2);
       jm.update(t, dt, 0, true, true);
-      this.frameFace(jm, (R() - 0.5) * 0.08, 0.02, -(1.05 - k * 0.6));
+      this.frameFace(jm, (R() - 0.5) * 0.08, 0.02, -(0.8 - k * 0.45));
       shake = 0.38; fov = 40;
       this.fx.flashColor(1, 1, 1);
-      this.fx.set('uFlash', js.t < 1.68 ? 0.95 : js.t < 1.75 ? 0.3 : 0);
+      this.fx.set('uFlash', js.t < T4 + 0.08 ? 0.95 : js.t < T4 + 0.15 ? 0.3 : 0);
       this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.12 + (R() < 0.15 ? 0.5 : 0));
       jsLight.intensity = 8;
-      const f = Math.min(1, (js.t - 1.9) / 0.4);
+      const f = Math.min(1, (js.t - T4 - 0.3) / 0.4);
       if (f > 0) { camRoll = 1.3 * f; eyeY = this.eye + 0.2 - (this.eye + 0.2 - 0.3) * f; jm.group.position.y -= f * 0.9; pitch = -0.3 * f; }
     } else {
-      // 4) yerde — kararma, kulak uğultusu yok; sadece nefes
+      // 5) yerde — kararma; sadece nefes
       jm.group.visible = false;
       camRoll = 1.3; eyeY = 0.3; shake = 0.03; fov = 50;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', R() < 0.06 ? 0.4 : 0);
-      this.fx.set('uBlack', Math.min(0.85, (js.t - 2.35) / 0.9));
+      this.fx.set('uBlack', Math.min(0.85, (js.t - T5) / 0.9));
       jsLight.intensity = 0;
     }
     this.camera.position.set(this.pos.x + (R() - 0.5) * shake, eyeY + (R() - 0.5) * shake, this.pos.z);
     this.camera.rotation.set(pitch + (R() - 0.5) * 0.05 * shake * 4, this.yaw + (R() - 0.5) * 0.05 * shake * 2, camRoll + (R() - 0.5) * shake * 0.3, 'YXZ');
     this.camera.fov = fov; this.camera.updateProjectionMatrix();
-    this.flash.intensity = js.t > 0.22 && js.t < 1.25 && R() < 0.5 ? 30 : 0;
-    if (js.t > 3.2) {
+    this.flash.intensity = js.t > T2 && js.t < T3 && R() < 0.5 ? 30 : 0;
+    if (js.t > TE) {
       this.js = null; jm.group.visible = false; this.pitch = 0;
       this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0); this.fx.set('uBlack', 0); jsLight.intensity = 0;
     }
@@ -1448,7 +1463,7 @@ export class Game {
       subtitle: inCine ? null : this.subtitle,
       downed: this.downed && !this.dead && !this.js && !w.ended ? { bleed: Math.max(0, BLEED_OUT - (now - this.downedAt) / 1000), max: BLEED_OUT } : null,
       jumpscare: !!this.js && !this.js.fake,
-      jsBlood: !!this.js && !this.js.fake && this.js.t > 1.78,
+      jsBlood: !!this.js && !this.js.fake && this.js.t > 2.5,
       file: this.fileText,
       note: this.noteOpen,
       found: this.found,

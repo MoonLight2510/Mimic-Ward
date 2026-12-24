@@ -312,7 +312,7 @@ export class HostSim {
       // ayakta kimse kalmadıysa oyun biter
       const standing = list.filter((p) => !p.downed && !p.dead && !p.escaped);
       // son kişi yakalandıysa önce jumpscare oynasın, sonra bitiş
-      if (list.length && standing.length === 0 && !this.endAt) this.endAt = w.time + (w.time - this.lastJs < 1 ? 3.1 : 0.4);
+      if (list.length && standing.length === 0 && !this.endAt) this.endAt = w.time + (w.time - this.lastJs < 1 ? 3.9 : 0.4);
       if (standing.length > 0) this.endAt = 0;
       if (list.length && standing.length === 0 && this.endAt && w.time >= this.endAt) {
         const esc = list.filter((p) => p.escaped).map((p) => p.id);

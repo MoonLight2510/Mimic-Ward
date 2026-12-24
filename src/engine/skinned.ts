@@ -267,6 +267,8 @@ export function buildSkinnedMonster(): MM | null {
     }
   };
   const eyeLight = new THREE.PointLight('#ffd8a0', 0, 0); eyeLight.visible = false;
+  const fingerRest = new Map<THREE.Bone, THREE.Quaternion>();
+  const curlQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), -0.5);
   let snap = 0, snapT = 0, twitch = 0, phase = 0, tilt = 0, tiltT = 2;
   return {
     group: g, eyeLight, faceY: faceW.y, faceZ: faceW.z, face, hand: bone('R_Hand'), handL: bone('L_Hand'),
@@ -291,9 +293,21 @@ export function buildSkinnedMonster(): MM | null {
         setOpen(0.35); updStrands(0.35);
         return;
       }
-      // kambur, öne eğik gövde
-      aim(bone('Spine1'), D(0, 1, agitated ? 0.8 : 0.5), 0.6);
-      aim(bone('Spine2'), D(0, 1, agitated ? 0.65 : 0.4), 0.55);
+      // derin kambur, öne sarkık gövde; dururken dizler bükük
+      aim(bone('Spine1'), D(0, 1, agitated ? 1.0 : 0.75), 0.7);
+      aim(bone('Spine2'), D(0, 1, agitated ? 0.9 : 0.7), 0.65);
+      const still = w.idle;
+      if (still > 0.05 && !scare) {
+        aim(bone('L_Thigh'), D(-0.12, -1, 0.42), 0.7 * still); aim(bone('R_Thigh'), D(0.12, -1, 0.42), 0.7 * still);
+        aim(bone('L_Calf'), D(-0.08, -1, -0.2), 0.7 * still); aim(bone('R_Calf'), D(0.08, -1, -0.2), 0.7 * still);
+        body.position.y = -0.1 * still; g.updateMatrixWorld(true);
+      }
+      // pençe gibi kıvrık parmaklar
+      for (const sd of ['L', 'R']) for (let i = 1; i < 5; i++) for (const sfx of ['1', '2']) {
+        const fb = B.get(`Bip01_${sd}_Finger${i}${sfx}`); if (!fb) continue;
+        const r0 = fingerRest.get(fb) ?? fingerRest.set(fb, fb.quaternion.clone()).get(fb)!;
+        fb.quaternion.copy(r0).multiply(curlQ);
+      }
       // boyun: ani seğirmeler + arada kafayı tamamen yana yatırma
       snapT -= dt; tiltT -= dt;
       if (snapT <= 0) { snap = (Math.random() - 0.5) * (Math.random() < 0.3 ? 2.2 : 0.7); snapT = 0.25 + Math.random() * 1.8; }
@@ -310,13 +324,14 @@ export function buildSkinnedMonster(): MM | null {
         aim(bone('Neck'), D((Math.random() - 0.5) * 0.2, 1, 0.6));
         levelHead(1, (Math.random() - 0.5) * 0.12);
       } else if (agitated) {
-        const s2 = Math.sin(phase * 9) * 0.25;
-        aim(bone('L_UpperArm'), D(-0.35, -0.3 + s2, 1), 0.7); aim(bone('R_UpperArm'), D(0.35, -0.3 - s2, 1), 0.7);
-        aim(bone('L_Forearm'), D(-0.1, 0, 1), 0.7); aim(bone('R_Forearm'), D(0.1, 0, 1), 0.7);
+        // kovalarken kollar iki yana açık, öne uzanır (sana doğru)
+        const s2 = Math.sin(phase * 9) * 0.2;
+        aim(bone('L_UpperArm'), D(-0.75, -0.35 + s2, 0.8), 0.75); aim(bone('R_UpperArm'), D(0.75, -0.35 - s2, 0.8), 0.75);
+        aim(bone('L_Forearm'), D(-0.25, -0.35, 1), 0.75); aim(bone('R_Forearm'), D(0.25, -0.35, 1), 0.75);
       } else {
         // uzun kollar dizlere kadar sarkık
-        aim(bone('L_UpperArm'), D(-0.18, -1, 0.15 + Math.sin(phase * 2) * 0.08), 0.6); aim(bone('R_UpperArm'), D(0.15, -1, 0.1 - Math.sin(phase * 2) * 0.08), 0.6);
-        aim(bone('L_Forearm'), D(-0.08, -1, 0.25), 0.5); aim(bone('R_Forearm'), D(0.08, -1, 0.22), 0.5);
+        aim(bone('L_UpperArm'), D(-0.22, -1, 0.3 + Math.sin(phase * 2) * 0.08), 0.7); aim(bone('R_UpperArm'), D(0.2, -1, 0.25 - Math.sin(phase * 2) * 0.08), 0.7);
+        aim(bone('L_Forearm'), D(-0.06, -1, 0.35), 0.6); aim(bone('R_Forearm'), D(0.06, -1, 0.3), 0.6);
       }
       if (pose) {
         // sinematik pozlar (ölüm sahneleri)
@@ -342,7 +357,7 @@ export function buildSkinnedMonster(): MM | null {
         }
       }
       const open = scare ? 0.58 + Math.random() * 0.07 : agitated ? 0.12 + Math.abs(Math.sin(t * 7)) * 0.14 : 0.0 + Math.max(0, Math.sin(t * 0.8) - 0.6) * 0.12;
-      setOpen(open);
+      setOpen(pose?.jaw ?? open);
       if (open > 0.08 || strands.some((s) => s.m[0].visible)) { g.updateMatrixWorld(true); updStrands(open); }
     },
   };

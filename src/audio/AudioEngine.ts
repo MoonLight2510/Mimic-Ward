@@ -24,8 +24,30 @@ export class AudioEngine {
     comp.threshold.value = -10; comp.ratio.value = 4;
     this.sfx = this.ctx.createGain(); this.amb = this.ctx.createGain();
     this.sfx.connect(comp); this.amb.connect(comp); comp.connect(this.master);
+    const verb = this.ctx.createConvolver(); verb.buffer = this.makeImpulse(2.4);
+    const wet = this.ctx.createGain(); wet.gain.value = 0.32;
+    const pre = this.ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 4500;
+    this.sfx.connect(pre).connect(verb).connect(wet).connect(comp);
+    const ambWet = this.ctx.createGain(); ambWet.gain.value = 0.15; this.amb.connect(ambWet).connect(verb);
     this.white = this.makeNoise(false);
     this.brown = this.makeNoise(true);
+  }
+
+  /** beton koridor yankısı: sönümlenen gürültü, erken yansımalar */
+  private makeImpulse(sec: number) {
+    const sr = this.ctx.sampleRate, len = Math.floor(sr * sec);
+    const b = this.ctx.createBuffer(2, len, sr);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = b.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < len; i++) {
+        const t = i / sr;
+        lp += 0.35 * ((Math.random() * 2 - 1) - lp);          // kısık tiz
+        d[i] = lp * Math.pow(1 - i / len, 2.6) * (t < 0.012 ? t / 0.012 : 1);
+      }
+      for (const [tt, g] of [[0.017, 0.5], [0.031, 0.38], [0.049, 0.3], [0.072, 0.22]]) { const k = Math.floor((tt + ch * 0.003) * sr); d[k] += g; }
+    }
+    return b;
   }
 
   private makeNoise(brown: boolean) {
@@ -390,7 +412,7 @@ export class AudioEngine {
     const dur = o.dur ?? 1.8, vol = o.vol ?? 0.5;
     const f0 = (o.female ? 380 : 250) * (o.pitch ?? 1) * (0.92 + Math.random() * 0.16);
     const out = c.createGain(); out.gain.value = vol; out.connect(o.dest ?? this.sfx);
-    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.5; lp.connect(out);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2300; lp.Q.value = 0.4; lp.connect(out);
     // genlik: hızlı yükseliş, kırılan nefes, sönme
     const env = c.createGain();
     env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(1, t + 0.07);
@@ -414,12 +436,14 @@ export class AudioEngine {
       osc.frequency.exponentialRampToValueAtTime(f0 * mul * 0.7, t + dur);
       const vib = c.createOscillator(); vib.frequency.value = 5.5 + Math.random() * 2; const vg = c.createGain(); vg.gain.value = f0 * mul * 0.035;
       vib.connect(vg).connect(osc.frequency); vib.start(t); vib.stop(t + dur + 0.1);
-      const og = c.createGain(); og.gain.value = mul === 2 ? 0.25 : 0.5; osc.connect(og).connect(src);
+      // düzensiz perde (gerçek ses telleri asla sabit değildir)
+      const jit = this.noiseSrc(true); const jg = c.createGain(); jg.gain.value = f0 * mul * 0.06; jit.connect(jg).connect(osc.frequency); jit.start(t); jit.stop(t + dur + 0.1);
+      const og = c.createGain(); og.gain.value = mul === 2 ? 0.12 : 0.5; osc.connect(og).connect(src);
       osc.start(t); osc.stop(t + dur + 0.1);
     }
     // nefes / hırıltı
     const n = this.noiseSrc(); const nb = c.createBiquadFilter(); nb.type = 'bandpass'; nb.frequency.value = 1600; nb.Q.value = 0.8;
-    const ng = c.createGain(); ng.gain.value = 0.18; n.connect(nb).connect(ng).connect(env); n.start(t); n.stop(t + dur + 0.1);
+    const ng = c.createGain(); ng.gain.value = 0.32; n.connect(nb).connect(ng).connect(env); n.start(t); n.stop(t + dur + 0.1);
     setTimeout(() => out.disconnect(), (dur + 1) * 1000);
   }
 

@@ -1,6 +1,6 @@
 // Ana menü arka planı: gerçek hastane sahnesinde yavaş kamera gezintisi
 import * as THREE from 'three';
-import { buildLevel } from './level';
+import { buildLevel, liteLevel } from './level';
 import { buildMonster, buildCharacter } from './models';
 import { charsReady, preloadCharacters, preloadMonster } from './skinned';
 import { PostFX } from './postfx';
@@ -46,6 +46,7 @@ export class MenuScene {
     const lvl = buildLevel(buildInteractables());
     this.fixtures = lvl.fixtures;
     this.scene.add(lvl.root);
+    if (matchMedia('(pointer: coarse)').matches) liteLevel(lvl);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); this.scene.add(l); this.lights.push(l); }
     this.scene.add(this.monster.group);
     preloadMonster().then(() => { const m = buildMonster(); if (m.faceY === undefined || !this.raf) return; this.scene.remove(this.monster.group); this.monster = m; this.scene.add(m.group); });
@@ -137,8 +138,9 @@ export class CharPreview {
   private rot = 0.4;
 
   constructor(private host: HTMLElement) {
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.renderer = new THREE.WebGLRenderer({ antialias: !touch, alpha: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1.25 : 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.3;
     host.appendChild(this.renderer.domElement);

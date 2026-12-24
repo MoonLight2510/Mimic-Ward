@@ -1,6 +1,6 @@
 // Co-op lobi arka planı: karanlık hastane holünde, oyuncuların seçtiği karakterler yan yana durur
 import * as THREE from 'three';
-import { buildLevel } from './level';
+import { buildLevel, liteLevel } from './level';
 import { buildCharacter, type PlayerModel } from './models';
 import { charsReady, preloadCharacters } from './skinned';
 import { PostFX } from './postfx';
@@ -41,6 +41,7 @@ export class LobbyScene {
     const lvl = buildLevel(buildInteractables());
     for (const f of lvl.fixtures) { f.panel.emissiveIntensity = 0.08; if (f.cone) f.cone.opacity = 0; }
     this.scene.add(lvl.root);
+    if (matchMedia('(pointer: coarse)').matches) liteLevel(lvl);
     // tepede titreyen floresan
     const lm = new THREE.MeshStandardMaterial({ color: '#e8f2ec', emissive: '#dff0e6', emissiveIntensity: 2.4 });
     const tube = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.06, 0.2), lm); tube.position.copy(BASE).add(new THREE.Vector3(0, 2.8, 0.9)); this.scene.add(tube);

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { AudioEngine } from '../audio/AudioEngine';
-import { buildLevel, type Level } from '../engine/level';
+import { buildLevel, liteLevel, type Level } from '../engine/level';
 import { buildMonster, buildPlayer, buildViewGun, buildViewHands, type MonsterModel, type PlayerModel } from '../engine/models';
 import { PostFX } from '../engine/postfx';
 import { preloadMonster } from '../engine/skinned';
@@ -168,6 +168,11 @@ export class Game {
   private lightPool: THREE.PointLight[] = [];
   /** telefon / düşük ayar: ağır efektler kapalı */
   private lowGfx = false;
+  /**
+   * Telefon: bina yüzeyleri fiziksel (Standard) yerine Lambert malzemeye geçer — piksel başına
+   * ışık hesabı birkaç kat ucuz; avlu projektörü kalkar (ay ışığı kalır). Işık sayısı sabit kalır.
+   */
+  private liteLevel() { liteLevel(this.level); }
   private mAnimAcc = 0;
   private _frus = new THREE.Frustum(); private _pm = new THREE.Matrix4(); private _frusT = -1; private _sph = new THREE.Sphere(new THREE.Vector3(), 1.6);
   /** nokta kameranın görüş alanında mı (karede bir kez hesaplanır) */
@@ -265,6 +270,7 @@ export class Game {
     this.level = buildLevel(this.items);
     if (shadows) this.level.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = m.material as THREE.Material; m.castShadow = !mat.transparent; m.receiveShadow = true; } });
     this.scene.add(this.level.root);
+    if (this.lowGfx) this.liteLevel();
 
     for (let i = 0; i < (this.lowGfx ? 4 : 8); i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); l.position.set(0, -10, 0); this.scene.add(l); this.lightPool.push(l); }
 

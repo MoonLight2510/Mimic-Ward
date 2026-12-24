@@ -543,3 +543,40 @@ function mergeStatic(root: THREE.Group) {
   prune(root);
   if (import.meta.env.DEV) console.info(`[level] ${removed} mesh → ${merged} birleşik mesh`);
 }
+
+/** Telefon için hafif malzemeler (bkz. Game.liteLevel) */
+export function liteLevel(level: Level) {
+  const cache = new Map<THREE.Material, THREE.Material>();
+  const conv = (m: THREE.Material): THREE.Material => {
+    const s = m as THREE.MeshStandardMaterial;
+    if (!s.isMeshStandardMaterial || (m as THREE.MeshPhysicalMaterial).isMeshPhysicalMaterial) return m;
+    let l = cache.get(m);
+    if (!l) {
+      const lm = new THREE.MeshLambertMaterial({
+        color: s.color, map: s.map, emissive: s.emissive, emissiveMap: s.emissiveMap, emissiveIntensity: s.emissiveIntensity,
+        bumpMap: s.bumpMap, bumpScale: s.bumpScale, normalMap: s.normalMap, aoMap: s.aoMap, alphaMap: s.alphaMap,
+        transparent: s.transparent, opacity: s.opacity, alphaTest: s.alphaTest, side: s.side, depthWrite: s.depthWrite,
+        polygonOffset: s.polygonOffset, polygonOffsetFactor: s.polygonOffsetFactor, polygonOffsetUnits: s.polygonOffsetUnits,
+        vertexColors: s.vertexColors, fog: s.fog,
+      });
+      lm.name = s.name; lm.userData = s.userData;
+      // ıslak/metal yüzeyler mat görünmesin diye hafif aydınlat
+      if (s.metalness > 0.5) lm.color = s.color.clone().multiplyScalar(0.8);
+      cache.set(m, lm); l = lm;
+    }
+    return l;
+  };
+  const lights: THREE.Light[] = [];
+  level.root.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.material) {
+      mesh.material = Array.isArray(mesh.material) ? mesh.material.map(conv) : conv(mesh.material);
+      // dinamik panellerin malzemesine level kodu da erişiyor: aynı nesne kalsın diye referansları güncelle
+    }
+    if ((o as THREE.SpotLight).isSpotLight && (o as THREE.SpotLight).intensity < 200) lights.push(o as THREE.Light);
+  });
+  // lamba panelleri (emissiveIntensity güncellenen) yeni malzemeyi göstersin
+  for (const f of level.fixtures) { const n = cache.get(f.panel as unknown as THREE.Material); if (n) f.panel = n as unknown as typeof f.panel; }
+  for (const e of level.emergency) { const n = cache.get(e.mat as unknown as THREE.Material); if (n) e.mat = n as unknown as typeof e.mat; }
+  lights.forEach((l) => l.removeFromParent());   // avlu projektörü
+}

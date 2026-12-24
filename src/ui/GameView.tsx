@@ -20,7 +20,8 @@ export function GameView({ session, settings, onExit, onRestart, onSettings }: P
     let g: Game | null = null;
     try {
       g = new Game(ref.current!, session.role, session.myId, session.players, settings, session.net, session.voice, setHud,
-        session.trailer ? 'trailer' : 'play', onExit, onRestart);
+        session.trailer ? 'trailer' : 'play', onExit, onRestart, session.room, session.chat ?? []);
+      g.onChatKey = () => { g!.setChatOpen(true); if (document.pointerLockElement) document.exitPointerLock(); };
       gameRef.current = g;
       (window as any).__game = g;
     } catch (e: any) {
@@ -41,7 +42,9 @@ export function GameView({ session, settings, onExit, onRestart, onSettings }: P
       {shown && (
         <HUD s={shown} onResume={() => { if (performance.now() - pausedAt.current < 500) return; setMPaused(false); gameRef.current?.requestLock(); }} onExit={() => onExit()} onRetry={session.role !== 'client' && !session.trailer ? () => gameRef.current?.restart() : undefined}
           onSkip={() => gameRef.current?.skipCinematic()} onReadNote={(n) => gameRef.current?.readNote(n)}
-          code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} settings={settings} onSettings={onSettings} />
+          code={session.role === 'host' ? session.code : ''} trailer={!!session.trailer} settings={settings} onSettings={onSettings}
+          onChat={(t) => { const g = gameRef.current; if (!g) return; if (t) g.sendChat(t); g.setChatOpen(false); }}
+          onOpenChat={() => gameRef.current?.onChatKey()} />
       )}
       {hud?.touch && !hud.cine && !hud.ended && !hud.jumpscare && !hud.dead && !mPaused && <TouchControls game={gameRef.current} s={hud} onPause={() => { pausedAt.current = performance.now(); setMPaused(true); }} onIosTip={() => setIosTip(true)} />}
       {iosTip && <IosTip onClose={() => setIosTip(false)} />}

@@ -56,7 +56,10 @@ export interface WorldState {
   time: number;
 }
 
-export interface LobbyPlayer { id: string; name: string; color: number; char: number; bot?: boolean }
+export interface LobbyPlayer { id: string; name: string; color: number; char: number; bot?: boolean; ready?: boolean }
+export type Difficulty = 'easy' | 'normal' | 'hard';
+export interface RoomInfo { name: string; diff: Difficulty }
+export interface ChatMsg { id: string; name: string; color: number; text: string; sys?: boolean }
 
 export type GameEvent =
   | { e: 'jumpscare'; pid: string }
@@ -84,12 +87,18 @@ export type ToHost =
   | { t: 'interact'; id: string }
   | { t: 'revive'; target: string }
   | { t: 'shoot'; yaw: number; pitch: number }
-  | { t: 'pill' };
+  | { t: 'pill' }
+  | { t: 'chat'; text: string }
+  | { t: 'ready'; on: boolean }
+  /** mikrofonla konuşuldu (canavar duyar); 0..1 ses yüksekliği */
+  | { t: 'voice'; level: number };
 
 export type ToClient =
   | { t: 'welcome'; you: string; color: number }
   | { t: 'lobby'; players: LobbyPlayer[] }
-  | { t: 'start'; players: LobbyPlayer[] }
+  | { t: 'start'; players: LobbyPlayer[]; room?: RoomInfo }
+  | { t: 'chat'; msg: ChatMsg }
+  | { t: 'room'; room: RoomInfo }
   | { t: 'snap'; players: PlayerNet[]; monster: MonsterNet; world: WorldState }
   | { t: 'ev'; ev: GameEvent }
   | { t: 'full' }

@@ -10,6 +10,8 @@ export interface MonsterHost {
   rand: () => number;
 }
 
+/** zorluk: canavar hız çarpanı (HostSim ayarlar) */
+export const DIFF = { speed: 1, hearing: 1 };
 const SPEED: Record<MonsterMode, number> = { idle: 0, patrol: 1.6, search: 0.6, investigate: 2.5, chase: 4.0, hunt: 3.5, retreat: 2.6, stunned: 0 };
 const open = (id: string, doors: Record<string, boolean>) => !ROOM_DOOR[id] || !!doors[ROOM_DOOR[id]];
 
@@ -265,7 +267,7 @@ export class MonsterAI implements MonsterNet {
     }
 
     // --- Hareket ---
-    this.speed = SPEED[this.mode] + (this.mode === 'chase' ? (w.stage - 1) * 0.12 : 0) + (this.mode === 'patrol' && !roomAt(this.x, this.z) ? 0.5 : 0);
+    this.speed = (SPEED[this.mode] + (this.mode === 'chase' ? (w.stage - 1) * 0.12 : 0) + (this.mode === 'patrol' && !roomAt(this.x, this.z) ? 0.5 : 0)) * DIFF.speed;
     let tx: number | null = null, tz: number | null = null;
     const chaseT = (this.mode === 'chase' || this.mode === 'hunt') ? visible.find((p) => p.id === this.chaseId) ?? null : null;
     if (chaseT && Math.hypot(chaseT.x - this.x, chaseT.z - this.z) < 4 && lineOfSight(this.x, this.z, chaseT.x, chaseT.z, w.doors)) {

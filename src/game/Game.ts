@@ -10,18 +10,21 @@ import type { ClientNet, HostNet, Voice } from '../net/Net';
 import { charOf, type CharacterDef } from './characters';
 import { CinematicPlayer, INTRO, TRAILER, type Shot } from './cinematic';
 import { deathShots } from './deathEndings';
-import { BLEED_OUT, GATE_TIME, HostSim, initialWorld } from './HostSim';
+import { keysOf, type Bind } from './keys';
+import { BLEED_OUT, GATE_TIME, HostSim, initialWorld, setDifficulty } from './HostSim';
 import { SEARCH_TIME, buildInteractables, promptFor, type Interactable } from './interactables';
 import { CELL, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, toCell, wp, zoneAt } from './map';
 import { lineOfSight } from './pathfinding';
 import { FAKE_OBJECTIVES, FILE_TEXT, NOTES, WALL_WRITINGS, WHISPERS } from './story';
-import { PLAYER_COLORS, type GameEvent, type ItemType, type LobbyPlayer, type MonsterNet, type PlayerNet, type ToClient, type ToHost, type WorldState } from './types';
+import { PLAYER_COLORS, type ChatMsg, type RoomInfo, type GameEvent, type ItemType, type LobbyPlayer, type MonsterNet, type PlayerNet, type ToClient, type ToHost, type WorldState } from './types';
 
 export interface Settings {
   sens: number; touchSens: number; invertY: boolean; vibration: boolean;
   volume: number; musicVol: number; sfxVol: number;
-  mic: boolean; shadows: boolean; quality: number; brightness: number; fov: number; headBob: boolean;
+  mic: boolean; voiceMode?: 'open' | 'ptt'; shadows: boolean; quality: number; brightness: number; fov: number; headBob: boolean;
   name: string; char: number; guide: boolean; tutorial: boolean; intro: boolean;
+  /** tuş atamaları (eksikler varsayılan) */
+  keys?: Partial<Record<Bind, string>>;
 }
 
 export const isTouchDevice = () => typeof window !== 'undefined' && (window.matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
@@ -39,6 +42,8 @@ export interface HudState {
   tutorial: { text: string; keys: string[]; step: number; total: number } | null;
   cine: { caption: string | null; title: string | null; sub: string | null; skippable: boolean; splat?: number } | null;
   messages: HudMsg[];
+  voiceMode: 'open' | 'ptt'; talkers: string[]; micLevel: number;
+  chat: (ChatMsg & { at: number })[]; chatOpen: boolean;
   subtitle: string | null;
   downed: { bleed: number; max: number } | null;
   jumpscare: boolean;
@@ -220,10 +225,15 @@ export class Game {
     private mode: GameMode = 'play',
     private onCineEnd: (reason?: string) => void = () => {},
     private onRestart: () => void = () => {},
+    private room: RoomInfo = { name: '', diff: 'normal' },
+    initialChat: ChatMsg[] = [],
   ) {
+    setDifficulty(room.diff);
+    this.chat = initialChat.slice(-20).map((m) => ({ ...m, at: performance.now() - 30000 }));
     this.world = initialWorld(lobby.length);
     const me = lobby.find((p) => p.id === myId);
     this.ch = charOf(me?.char ?? settings.char);
+    this.buildKeymap();
     this.lowGfx = this.touch || settings.quality < 1;
     if (this.touch) this.locked = true;
 
@@ -275,7 +285,7 @@ export class Game {
     if (shadows) this.monster.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
     this.scene.add(this.monster.group);
     this.jsMonster = buildMonster(); this.jsMonster.group.visible = false; this.jsMonster.eyeLight.distance = 2.5;
-    this.camera.add(this.jsMonster.group);
+    this.scene.add(this.jsMonster.group);   // dünyada, ayakları yerde
     this.phantom = buildMonster(); this.phantom.group.visible = false; this.scene.add(this.phantom.group);
     // gerçekçi canavar modeli henüz yüklenmediyse yüklenince değiştir
     if (this.monster.faceY === undefined) preloadMonster().then(() => {
@@ -284,7 +294,7 @@ export class Game {
       const swap = (old: MonsterModel, parent: THREE.Object3D) => { old.group.removeFromParent(); m.group.visible = old.group.visible; parent.add(m.group); };
       swap(this.monster, this.scene); m.group.position.copy(this.monster.group.position); this.monster = m; this.liteMonster(m);
       const ph0 = this.phantom; void ph0;
-      const j = buildMonster(); this.jsMonster.group.removeFromParent(); j.group.visible = false; this.camera.add(j.group); this.jsMonster = j;
+      const j = buildMonster(); this.jsMonster.group.removeFromParent(); j.group.visible = false; this.scene.add(j.group); this.jsMonster = j;
       const ph = buildMonster(); this.liteMonster(ph); this.phantom.group.removeFromParent(); ph.group.visible = false; this.scene.add(ph.group); this.phantom = ph;
     });
     const jsLight = new THREE.PointLight('#ff4a30', 0, 4, 1.6); jsLight.position.set(0, 0.3, -0.3); this.camera.add(jsLight); jsLight.name = 'jsLight';
@@ -318,9 +328,9 @@ export class Game {
 
     if (role === 'host' || role === 'solo') {
       const hostNet = net as HostNet | null;
-      this.sim = new HostSim(lobby, (m) => { this.onServer(m); hostNet?.broadcast(m); });
+      this.sim = new HostSim(lobby, (m) => { this.onServer(m); hostNet?.broadcast(m); }, room.diff);
       if (hostNet) {
-        hostNet.onMessage = (from, m) => this.sim?.handle(from, m);
+        hostNet.onMessage = (from, m) => { if (m.t === 'chat') this.relayChat(from, m.text); else this.sim?.handle(from, m); };
         hostNet.onLeave = (id) => this.sim?.removePlayer(id);
         hostNet.onJoin = (id) => hostNet.send(id, { t: 'full' });
       }
@@ -329,7 +339,7 @@ export class Game {
       c.onMessage = (m) => this.onServer(m);
       c.onClose = () => this.onCineEnd('Oda sahibi oyundan çıktı. Oda kapandı.');
     }
-    if (voice) lobby.filter((p) => !p.bot && p.id !== myId && p.id > myId).forEach((p) => voice.call(p.id));
+    if (voice) { voice.setMode(settings.voiceMode ?? 'open'); voice.ensure(myId, lobby.filter((p) => !p.bot).map((p) => p.id)); }
 
     this.bindInput();
     if (mode === 'trailer') this.cine = new CinematicPlayer(TRAILER);
@@ -356,6 +366,7 @@ export class Game {
 
   private onServer(m: ToClient) {
     if (m.t === 'restart') { this.keepNet = true; this.onRestart(); return; }
+    if (m.t === 'chat') { this.addChat(m.msg); return; }
     if (m.t === 'snap') {
       this.world = m.world;
       this.monsterNet = m.monster;
@@ -512,7 +523,7 @@ export class Game {
       case 'crouch': this.crouch = !this.crouch; break;
       case 'shoot': this.shoot(); break;
       case 'pill': if (this.world.pills > 0) this.sendHost({ t: 'pill' }); else this.pushMsg('Sakinleştiricin yok.', 'info', 2); break;
-      case 'talk': if (this.voice?.stream) { this.talking = true; this.voice.setTalking(true); this.audio.static(0.1, 0.06); } break;
+      case 'talk': if (this.voice?.stream && this.voice.mode === 'ptt') { this.talking = true; this.voice.setTalking(true); this.audio.static(0.1, 0.06); } break;
     }
   }
   release(a: Action) {
@@ -530,18 +541,37 @@ export class Game {
     this.tLook += (Math.abs(dx) + Math.abs(dy)) * s;
   }
 
-  private static KEYMAP: Record<string, Action> = { KeyE: 'interact', KeyF: 'flash', KeyG: 'shoot', KeyC: 'crouch', KeyR: 'charge', Tab: 'journal', Space: 'breath', KeyH: 'pill', KeyV: 'talk' };
+  /** kod → eylem (ayarlardan kurulur) */
+  private keymap: Record<string, Action> = {};
+  private kb = keysOf();
+  private buildKeymap() {
+    this.kb = keysOf(this.settings.keys);
+    const acts: Action[] = ['interact', 'flash', 'shoot', 'crouch', 'charge', 'journal', 'breath', 'pill', 'talk'];
+    this.keymap = {};
+    for (const a of acts) this.keymap[this.kb[a as Bind]] = a;
+  }
+  /** sohbet kutusu açılsın diye dışarıya bildirilen geri çağrı */
+  onChatKey: () => void = () => {};
+  private bound(b: Bind) { const c = this.kb[b]; return this.keys.has(c) || (b === 'run' && c === 'ShiftLeft' && this.keys.has('ShiftRight')); }
   private onKeyDown = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement)?.tagName === 'INPUT') return;   // sohbet yazarken oyun tuşları çalışmaz
     if (e.code === 'Tab' || e.code === 'Space') e.preventDefault();
     if (e.repeat) return;
+    if (e.code === this.kb.chat && !this.cine) { e.preventDefault(); this.onChatKey(); return; }
     this.keys.add(e.code);
     if (e.code === 'Escape' && (this.noteOpen || this.fileText)) { this.noteOpen = null; this.fileText = null; return; }
     if (this.cine && (e.code === 'Space' || e.code === 'Enter' || e.code === 'Escape')) { this.skipCinematic(); return; }
-    const act = Game.KEYMAP[e.code]; if (act) this.press(act);
+    const act = this.keymap[e.code]; if (act) this.press(act);
   };
-  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); const act = Game.KEYMAP[e.code]; if (act) this.release(act); };
+  private onKeyUp = (e: KeyboardEvent) => { this.keys.delete(e.code); const act = this.keymap[e.code]; if (act) this.release(act); };
   private onMouseMove = (e: MouseEvent) => { if (!this.locked || this.touch) return; this.look(e.movementX, e.movementY); };
-  private onMouseDown = (e: MouseEvent) => { if (this.touch || !this.locked) return; if (e.button === 2) this.press('shoot'); };
+  private onMouseDown = (e: MouseEvent) => {
+    if (this.touch || !this.locked) return;
+    const code = 'Mouse' + e.button;
+    if (e.button === 2 && this.kb.shoot === 'KeyG') { this.press('shoot'); return; }
+    this.keys.add(code); const act = this.keymap[code]; if (act) this.press(act);
+  };
+  private onMouseUp = (e: MouseEvent) => { const code = 'Mouse' + e.button; this.keys.delete(code); const act = this.keymap[code]; if (act) this.release(act); };
   private onLockChange = () => { if (this.touch) return; this.locked = document.pointerLockElement === this.renderer.domElement; if (!this.locked) { this.keys.clear(); this.held.clear(); } };
   private onResize = () => {
     const w = this.container.clientWidth, h = this.container.clientHeight;
@@ -555,7 +585,7 @@ export class Game {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('mousemove', this.onMouseMove);
-    window.addEventListener('mousedown', this.onMouseDown);
+    window.addEventListener('mousedown', this.onMouseDown); window.addEventListener('mouseup', this.onMouseUp);
     window.addEventListener('resize', this.onResize);
     window.addEventListener('contextmenu', this.preventCtx);
     document.addEventListener('pointerlockchange', this.onLockChange);
@@ -747,6 +777,7 @@ export class Game {
     this.sim?.tick(dt);
     this.update(dt, t);
     this.cullFar(dt);
+    this.updateVoice(dt);
     this.fx.render();
   };
 
@@ -809,6 +840,50 @@ export class Game {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) { this.hudTimer = 0.05; this.emitHud(null, 0); }
   }
+  // ---------- sohbet & ses ----------
+  private chat: (ChatMsg & { at: number })[] = [];
+  chatOpen = false;
+  private talkers: string[] = []; private micLevel = 0; private voiceT = 0; private voiceSendT = 0;
+  private addChat(m: ChatMsg) {
+    this.chat.push({ ...m, at: performance.now() }); if (this.chat.length > 40) this.chat.shift();
+    if (!m.sys && m.id !== this.myId) this.audio.typeKey();
+    this.hudTimer = 0;
+  }
+  /** oda sahibi: gelen mesajı herkese dağıt */
+  private relayChat(from: string, text: string) {
+    const lp = this.lobby.find((p) => p.id === from);
+    const msg: ChatMsg = { id: from, name: lp?.name ?? '?', color: lp?.color ?? 0, text: text.slice(0, 160) };
+    (this.net as HostNet | null)?.broadcast({ t: 'chat', msg }); this.addChat(msg);
+  }
+  sendChat(text: string) {
+    const t = text.trim(); if (!t) return;
+    if (this.role === 'client') (this.net as ClientNet).send({ t: 'chat', text: t });
+    else this.relayChat(this.myId, t);
+  }
+  setChatOpen(on: boolean) { this.chatOpen = on; this.keys.clear(); this.held.clear(); this.hudTimer = 0; if (!on && !this.touch) this.requestLock(); }
+  /** konuşanlar, mesafeye göre ses, canavarın duyması */
+  private updateVoice(dt: number) {
+    const v = this.voice; if (!v) return;
+    v.resume();
+    this.voiceT -= dt; if (this.voiceT > 0) return; this.voiceT = 0.1;
+    const lv = v.levels();
+    this.talkers = [];
+    for (const [id, l] of lv) {
+      const r = this.remote.get(id), p = this.snapPlayers.get(id);
+      if (l > 0.08) this.talkers.push(p?.name ?? this.lobby.find((q) => q.id === id)?.name ?? '?');
+      // yakınsan net, uzaktaysan kısık (telsiz gibi hiç kesilmez); ölüler herkesi duyar
+      const d = r ? Math.hypot(r.m.group.position.x - this.pos.x, r.m.group.position.z - this.pos.z) : 0;
+      v.setPeerVolume(id, this.dead || p?.dead ? 0.9 : Math.max(0.12, Math.min(1, 1.15 - d / 22)));
+    }
+    this.micLevel = v.myLevel();
+    // konuşma sesi canavarı çeker (eşik üstü, saniyede ~2 kez)
+    this.voiceSendT -= 0.1;
+    if (this.micLevel > 0.12 && !this.dead && this.voiceSendT <= 0 && this.mode === 'play' && !this.world.ended) {
+      this.voiceSendT = 0.5;
+      const msg = { t: 'voice' as const, level: this.micLevel };
+      if (this.role === 'client') (this.net as ClientNet).send(msg); else this.sim?.handle(this.myId, msg);
+    }
+  }
   private splat = 0; private chestLight: THREE.PointLight | null = null;
   /** sinematikler ışık havuzunun sonundan ödünç alır; ışık sayısı sabit kalır (donma olmaz) */
   private reservedLights = 0;
@@ -853,13 +928,13 @@ export class Game {
     const crawling = this.downed && !this.dead && !this.js && !this.escaped && !w.ended;
     this.charging = canMove && hasFl && this.held.has('charge');
     if (canMove || crawling) {
-      let f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - this.move.y;
-      let s = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + this.move.x;
+      let f = (this.bound('forward') ? 1 : 0) - (this.bound('back') ? 1 : 0) - this.move.y;
+      let s = (this.bound('right') ? 1 : 0) - (this.bound('left') ? 1 : 0) + this.move.x;
       f = Math.max(-1, Math.min(1, f)); s = Math.max(-1, Math.min(1, s));
       const mag = Math.min(1, Math.hypot(f, s));
       moving = mag > 0.1;
       this.strafeIn = moving ? s : 0;
-      const wantRun = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.move.run;
+      const wantRun = this.bound('run') || this.move.run;
       running = !crawling && moving && wantRun && !this.exhausted && !this.crouch && !this.charging && f > 0.3;
       let speed = crawling ? 0.62 * Math.max(0.5, mag) * (0.75 + Math.max(0, Math.sin(this.bob * 2)) * 0.6) : (this.crouch ? 1.3 : running ? ch.runSpeed : 2.5) * (this.touch && !running ? Math.max(0.4, mag) : 1);
       if (this.charging) speed *= 0.55;
@@ -1267,8 +1342,8 @@ export class Game {
       if (crossed(T1)) { a.heartbeat(1); a.reverseRise(T2 - T1); }
       if (crossed(T1 + 0.3)) a.snarl();
       jm.group.visible = true;
-      jm.group.rotation.set(0, 0, 0.18 + k * 0.25);          // kafa yavaşça yana yatar
-      jm.update(t, dt, 0, false, false, false, { name: 'none', jaw: 0.05 + k * k * 0.75 });
+      jm.group.rotation.set(0, 0, 0.06 + k * 0.1);          // yavaşça yana yatar
+      jm.update(t, dt, 0, false, false, false, { name: 'loom', jaw: 0.05 + k * k * 0.75 });
       this.frameFace(jm, 0, -0.02, -0.62 + k * 0.08);
       shake = 0.012; fov = 58 - k * 6;
       const on = 1;
@@ -1280,8 +1355,8 @@ export class Game {
       const k = Math.min(1, (js.t - T2) / 0.08);
       const grab = Math.max(0, (js.t - T2 - 0.38) / 0.65);
       jm.group.visible = true;
-      jm.group.rotation.set(0, (R() - 0.5) * 0.08, (R() - 0.5) * 0.3);
-      jm.update(t, dt, 0, true, true);
+      jm.group.rotation.set(0, (R() - 0.5) * 0.08, (R() - 0.5) * 0.12);
+      jm.update(t, dt, 0, true, true, false, { name: 'loom' });
       this.frameFace(jm, (R() - 0.5) * 0.06, 0.02 + Math.sin(js.t * 50) * 0.03 - grab * 0.03, -(0.95 - k * 0.45 - grab * 0.15));
       shake = 0.3 + grab * 0.25; fov = 62 - Math.min(1, (js.t - T2) / 0.3) * 22;
       eyeY = this.eye + grab * 0.22;                 // seni yerden kaldırır
@@ -1304,8 +1379,8 @@ export class Game {
       if (crossed(T4)) { a.secondShriek(); this.shake = 1; this.vib([60, 20, 300, 40, 500]); }
       const k = Math.min(1, (js.t - T4) / 0.06);
       jm.group.visible = true;
-      jm.group.rotation.set(0.1, 0, 0.6 + (R() - 0.5) * 0.2);
-      jm.update(t, dt, 0, true, true);
+      jm.group.rotation.set(0.05, 0, 0.22 + (R() - 0.5) * 0.08);
+      jm.update(t, dt, 0, true, true, false, { name: 'loom' });
       this.frameFace(jm, (R() - 0.5) * 0.08, 0.02, -(0.8 - k * 0.45));
       shake = 0.38; fov = 40;
       this.fx.flashColor(1, 1, 1);
@@ -1313,7 +1388,7 @@ export class Game {
       this.fx.set('uBlack', 0); this.fx.set('uGlitch', 0.12 + (R() < 0.15 ? 0.5 : 0));
       jsLight.intensity = 8;
       const f = Math.min(1, (js.t - T4 - 0.3) / 0.4);
-      if (f > 0) { camRoll = 1.3 * f; eyeY = this.eye + 0.2 - (this.eye + 0.2 - 0.3) * f; jm.group.position.y -= f * 0.9; pitch = -0.3 * f; }
+      if (f > 0) { camRoll = 1.3 * f; eyeY = this.eye + 0.2 - (this.eye + 0.2 - 0.3) * f; pitch = -0.3 * f; }
     } else {
       // 5) yerde — kararma; sadece nefes
       jm.group.visible = false;
@@ -1323,6 +1398,7 @@ export class Game {
       jsLight.intensity = 0;
     }
     this.camera.position.set(this.pos.x + (R() - 0.5) * shake, eyeY + (R() - 0.5) * shake, this.pos.z);
+    if (jm.group.visible) pitch += Math.atan2(this.jsFace.y - eyeY, this.jsDist) - Math.atan2(this.jsYOff, this.jsDist);
     this.camera.rotation.set(pitch + (R() - 0.5) * 0.05 * shake * 4, this.yaw + (R() - 0.5) * 0.05 * shake * 2, camRoll + (R() - 0.5) * shake * 0.3, 'YXZ');
     this.camera.fov = fov; this.camera.updateProjectionMatrix();
     this.flash.intensity = js.t > T2 && js.t < T3 && R() < 0.5 ? 30 : 0;
@@ -1332,12 +1408,24 @@ export class Game {
     }
   }
 
-  /** Canavarın yüzünü kamera uzayında (x, y, z) noktasına getir */
+  /**
+   * Canavarı oyuncunun önüne, ayakları yerde olacak şekilde yerleştir; yüzü -z metre önde, x kadar yanda.
+   * Kamera, yüzü kadrajın ortasında (y kaydırmasıyla) tutacak şekilde yukarı bakar → yere gömülme yok.
+   */
+  private jsFace = new THREE.Vector3(); private jsDist = 1; private jsYOff = 0;
   private frameFace(jm: MonsterModel, x: number, y: number, z: number) {
-    if (!jm.face) { jm.group.position.set(x, y - 2.26, z); return; }
-    jm.group.position.set(0, 0, 0); jm.group.updateMatrixWorld(true);
-    const p = jm.face.getWorldPosition(new THREE.Vector3()); this.camera.worldToLocal(p);
-    jm.group.position.set(x - p.x, y - p.y, z - p.z);
+    const d = Math.max(0.3, -z);
+    const fx = -Math.sin(this.yaw), fz = -Math.cos(this.yaw), rx = Math.cos(this.yaw), rz = -Math.sin(this.yaw);
+    const jitter = jm.group.rotation.y;
+    jm.group.rotation.y = Math.atan2(-fx, -fz) + jitter;
+    jm.group.position.set(this.pos.x + fx * d + rx * x, 0, this.pos.z + fz * d + rz * x);
+    jm.group.updateMatrixWorld(true);
+    const f = (jm.face ?? jm.group).getWorldPosition(this.jsFace);
+    // yüz tam hedefte olsun (yatay düzlemde kaydır)
+    jm.group.position.x += this.pos.x + fx * d + rx * x - f.x; jm.group.position.z += this.pos.z + fz * d + rz * x - f.z;
+    jm.group.updateMatrixWorld(true);
+    (jm.face ?? jm.group).getWorldPosition(this.jsFace);
+    this.jsDist = d; this.jsYOff = y;
   }
 
   /** Havalandırma: eğil, karanlıkta sürün, öbür uçtan çık */
@@ -1490,6 +1578,11 @@ export class Game {
       locked: this.locked || inCine,
       talking: this.talking,
       voice: !!this.voice?.stream,
+      voiceMode: this.voice?.mode ?? 'open',
+      talkers: this.talkers,
+      micLevel: this.micLevel,
+      chat: this.chat.filter((c) => now - c.at < 12000 || this.chatOpen).slice(-7),
+      chatOpen: this.chatOpen,
       players: [...this.snapPlayers.values()].map((p) => ({ name: p.name, color: p.color, char: p.char ?? 0, downed: p.downed, dead: !!p.dead, escaped: p.escaped, me: p.id === this.myId, hidden: !!w.hidden[p.id] })),
       fear: this.fear,
       sanity: this.sanity,
@@ -1629,7 +1722,7 @@ export class Game {
 
   /** Oyun sırasında ayarları anında uygula */
   applySettings(s: Settings) {
-    this.settings = s;
+    this.settings = s; this.buildKeymap();
     this.audio.setVolume(s.volume);
     this.audio.setMix(s.musicVol ?? 0.8, s.sfxVol ?? 1);
     this.renderer.toneMappingExposure = 1.2 * s.brightness;
@@ -1643,7 +1736,7 @@ export class Game {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('mousemove', this.onMouseMove);
-    window.removeEventListener('mousedown', this.onMouseDown);
+    window.removeEventListener('mousedown', this.onMouseDown); window.removeEventListener('mouseup', this.onMouseUp);
     window.removeEventListener('resize', this.onResize);
     window.removeEventListener('contextmenu', this.preventCtx);
     document.removeEventListener('pointerlockchange', this.onLockChange);

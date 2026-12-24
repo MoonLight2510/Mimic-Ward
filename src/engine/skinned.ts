@@ -350,6 +350,10 @@ export function buildSkinnedMonster(): MM | null {
           aim(bone('Spine1'), D(0, 1, 1.2)); aim(bone('Spine2'), D(0, 0.6, 1.4));
           aim(bone('Neck'), D(0, 0.4, 1)); levelHead(0.4, 0.3);
           aim(bone('L_UpperArm'), D(-0.3, -1, 0.6)); aim(bone('R_UpperArm'), D(0.3, -1, 0.6));
+        } else if (pose.name === 'loom') {
+          // üstüne eğilir: gövde öne, boyun aşağı, yüz sana dönük
+          aim(bone('Spine1'), D(0, 1, 0.85)); aim(bone('Spine2'), D(0, 0.75, 1));
+          aim(bone('Neck'), D(0, 0.45, 1)); levelHead(0.85, 0);
         } else if (pose.name === 'push') {
           aim(bone('Spine1'), D(0, 1, 0.8), 0.8);
           aim(bone('L_UpperArm'), D(-0.2, -0.4, 1)); aim(bone('R_UpperArm'), D(0.2, -0.4, 1));

@@ -96,7 +96,14 @@ export class ClientNet {
           clearTimeout(to); res(myId);
           this.last = performance.now();
           // oda sahibinden 7 sn ses çıkmazsa oda kapanmış say
-          this.wd = window.setInterval(() => { if (performance.now() - this.last > 7000) this.lost(); }, 1000);
+          let lastCheck = performance.now();
+          this.wd = window.setInterval(() => {
+            const now = performance.now();
+            // sekme/işlemci donduysa (kontrol geç kaldıysa) bu kopma sayılmaz
+            if (now - lastCheck > 2500) this.last = now;
+            lastCheck = now;
+            if (now - this.last > 7000) this.lost();
+          }, 1000);
         });
         this.conn.on('data', (d) => {
           this.last = performance.now();
@@ -115,33 +122,92 @@ export class ClientNet {
   close() { this.done = true; clearInterval(this.wd); this.peer?.destroy(); }
 }
 
-/** Basit telsiz (sesli sohbet): herkes herkese medya çağrısı açar. */
+/**
+ * Sesli sohbet: herkes herkese medya çağrısı açar.
+ * - Açık mikrofon (konuşunca iletilir) ya da bas-konuş.
+ * - Uzaktaki oyuncunun sesi mesafeye göre kısılır (oyun ayarlar).
+ * - Konuşanlar ve kendi ses seviyen ölçülür (canavar duyar, ekranda gösterilir).
+ */
 export class Voice {
   stream: MediaStream | null = null;
-  private audios = new Map<string, HTMLAudioElement>();
+  mode: 'open' | 'ptt' = 'open';
+  private ptt = false;
+  private ctx: AudioContext | null = null;
+  private myAn: AnalyserNode | null = null;
+  private peers = new Map<string, { a: HTMLAudioElement; g: GainNode; an: AnalyserNode; c: MediaConnection }>();
+  private calling = new Set<string>();
+  private buf = new Uint8Array(512);
   constructor(private peer: Peer) {}
-  async enable() {
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    this.setTalking(false);
+  async enable(mode: 'open' | 'ptt' = 'open') {
+    this.mode = mode;
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    this.ctx = new AudioContext();
+    const src = this.ctx.createMediaStreamSource(this.stream);
+    this.myAn = this.ctx.createAnalyser(); this.myAn.fftSize = 512; src.connect(this.myAn);
+    this.apply();
   }
-  setTalking(on: boolean) { this.stream?.getAudioTracks().forEach((t) => (t.enabled = on)); }
+  resume() { if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {}); }
+  /** bas-konuş tuşu */
+  setTalking(on: boolean) { this.ptt = on; this.apply(); }
+  setMode(m: 'open' | 'ptt') { this.mode = m; this.apply(); }
+  private apply() {
+    const on = this.mode === 'open' || this.ptt;
+    this.stream?.getAudioTracks().forEach((t) => (t.enabled = on));
+  }
+  /** iletilen ses var mı (açık mikrofonda eşik) */
+  get transmitting() { return this.mode === 'open' || this.ptt; }
+  private rms(an: AnalyserNode) {
+    an.getByteTimeDomainData(this.buf);
+    let s = 0; for (let i = 0; i < this.buf.length; i++) { const v = (this.buf[i] - 128) / 128; s += v * v; }
+    return Math.sqrt(s / this.buf.length);
+  }
+  /** kendi mikrofon seviyen 0..1 (iletmiyorsan 0) */
+  myLevel() { if (!this.myAn || !this.transmitting) return 0; return Math.min(1, this.rms(this.myAn) * 6); }
+  /** konuşan oyuncular: id → 0..1 */
+  levels(): Map<string, number> {
+    const m = new Map<string, number>();
+    for (const [id, p] of this.peers) m.set(id, Math.min(1, this.rms(p.an) * 6));
+    return m;
+  }
+  /** bu oyuncularla bağlantı kur (eksik olanları ara; çift arama olmasın diye küçük kimlik arar) */
+  ensure(myId: string, ids: string[]) {
+    if (!this.stream) return;
+    for (const id of ids) if (id !== myId && !this.sent.has(id) && !this.calling.has(id)) this.call(id);
+  }
+  private sent = new Set<string>();
   call(peerId: string) {
     if (!this.stream) return;
+    this.calling.add(peerId); this.sent.add(peerId);
     const c = this.peer.call(peerId, this.stream);
     this.attach(c);
   }
   answer(c: MediaConnection) {
     c.answer(this.stream ?? undefined);
+    if (this.stream) this.sent.add(c.peer);
     this.attach(c);
   }
   private attach(c: MediaConnection) {
     c.on('stream', (s) => {
-      let a = this.audios.get(c.peer);
-      if (!a) { a = new Audio(); a.autoplay = true; this.audios.set(c.peer, a); }
-      a.srcObject = s;
-      a.play().catch(() => {});
+      if (!this.ctx) this.ctx = new AudioContext();
+      const old = this.peers.get(c.peer); if (old) { old.a.pause(); old.g.disconnect(); }
+      // Chrome: uzak WebRTC sesinin akması için sessiz bir <audio> öğesine bağlı olmalı
+      const a = new Audio(); a.muted = true; a.srcObject = s; a.play().catch(() => {});
+      const src = this.ctx.createMediaStreamSource(s);
+      const g = this.ctx.createGain(); g.gain.value = 1;
+      const an = this.ctx.createAnalyser(); an.fftSize = 512;
+      src.connect(an); src.connect(g).connect(this.ctx.destination);
+      this.peers.set(c.peer, { a, g, an, c });
+      this.calling.delete(c.peer);
     });
+    c.on('close', () => { const p = this.peers.get(c.peer); if (p && p.c === c) { p.a.pause(); p.g.disconnect(); this.peers.delete(c.peer); } this.calling.delete(c.peer); });
+    c.on('error', () => this.calling.delete(c.peer));
   }
-  setVolume(v: number) { this.audios.forEach((a) => (a.volume = v)); }
-  stop() { this.stream?.getTracks().forEach((t) => t.stop()); this.audios.forEach((a) => a.pause()); }
+  /** oyuncu başına ses (mesafe) */
+  setPeerVolume(id: string, v: number) { const p = this.peers.get(id); if (p && this.ctx) p.g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.1); }
+  setVolume(v: number) { this.peers.forEach((p) => p.g.gain.setValueAtTime(v, this.ctx!.currentTime)); }
+  stop() {
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.peers.forEach((p) => { p.a.pause(); p.c.close(); });
+    this.peers.clear(); this.ctx?.close().catch(() => {});
+  }
 }

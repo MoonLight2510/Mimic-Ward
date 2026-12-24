@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ClientNet, HostNet, Voice, makeRoomCode } from '../net/Net';
-import type { LobbyPlayer, ToClient } from '../game/types';
+import type { ChatMsg, LobbyPlayer, RoomInfo, ToClient } from '../game/types';
 import type { Settings } from '../game/Game';
 import { loadSettings, saveSettings } from './settings';
 import { charOf } from '../game/characters';
@@ -18,6 +18,8 @@ export interface Session {
   net: HostNet | ClientNet | null;
   voice: Voice | null;
   trailer?: boolean;
+  room?: RoomInfo;
+  chat?: ChatMsg[];
 }
 
 const botName = (char: number) => `${charOf(char).name} (BOT)`;
@@ -32,24 +34,45 @@ export default function App() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [gameKey, setGameKey] = useState(0);
+  const [joinCode, setJoinCode] = useState('');
   const sessRef = useRef<Session | null>(null);
+  const [talkers, setTalkers] = useState<Set<string>>(new Set());
+  useEffect(() => {
+    if (screen !== 'lobby') return;
+    const iv = setInterval(() => {
+      const v = sessRef.current?.voice; if (!v) return;
+      v.resume();
+      const t = new Set<string>(); for (const [id, l] of v.levels()) if (l > 0.08) t.add(id);
+      if (v.myLevel() > 0.08 && sessRef.current) t.add(sessRef.current.myId);
+      setTalkers((old) => (old.size === t.size && [...t].every((x) => old.has(x)) ? old : t));
+    }, 150);
+    return () => clearInterval(iv);
+  }, [screen]);
   sessRef.current = session;
 
   const setSettings = (s: Settings) => { setSettingsState(s); saveSettings(s); };
   const update = (patch: Partial<Session>) => setSession((s) => (s ? { ...s, ...patch } : s));
 
-  async function setupVoice(net: HostNet | ClientNet): Promise<Voice | null> {
-    if (!settings.mic) return null;
-    try {
-      const v = new Voice(net.peer);
-      await v.enable();
-      net.onCall = (c) => v.answer(c);
-      return v;
-    } catch {
-      setError('Mikrofon izni alınamadı; telsiz kapalı.');
-      return null;
-    }
+  /** sesli konuşma: her zaman dinleyici olarak kur; mikrofon izin verilirse konuşan */
+  async function setupVoice(net: HostNet | ClientNet, withMic: boolean): Promise<Voice> {
+    const v = new Voice(net.peer);
+    net.onCall = (c) => v.answer(c);
+    if (withMic) { try { await v.enable(settings.voiceMode ?? 'open'); } catch { setError('Mikrofon izni alınamadı; sadece dinleyebilirsin.'); } }
+    return v;
   }
+  /** lobide mikrofonu sonradan aç */
+  async function enableMic() {
+    const cur = sessRef.current; if (!cur?.voice) return;
+    try {
+      await cur.voice.enable(settings.voiceMode ?? 'open');
+      setSettings({ ...settings, mic: true });
+      cur.voice.ensure(cur.myId, cur.players.filter((p) => !p.bot).map((p) => p.id));
+      setSession({ ...cur });
+    } catch { setError('Mikrofon izni reddedildi.'); }
+  }
+
+  const sysMsg = (text: string): ChatMsg => ({ id: '', name: '', color: 0, text, sys: true });
+  const pushChat = (m: ChatMsg) => setSession((s) => (s ? { ...s, chat: [...(s.chat ?? []), m].slice(-60) } : s));
 
   async function createRoom() {
     setBusy(true); setError('');
@@ -57,29 +80,44 @@ export default function App() {
     const net = new HostNet();
     try {
       const id = await net.open(code);
-      const voice = await setupVoice(net);
-      const s: Session = { role: 'host', code, myId: id, players: [{ id, name: settings.name, color: 0, char: settings.char }], net, voice };
+      const voice = await setupVoice(net, settings.mic);
+      const room: RoomInfo = { name: `${settings.name}'in Odası`, diff: 'normal' };
+      const s: Session = { role: 'host', code, myId: id, players: [{ id, name: settings.name, color: 0, char: settings.char }], net, voice, room, chat: [sysMsg(`Oda kuruldu. Kod: ${code}`)] };
       net.onMessage = (from, m) => {
         const cur = sessRef.current; if (!cur) return;
         if (m.t === 'hello') {
           if (cur.players.length >= 4) { net.send(from, { t: 'full' }); return; }
           const used = new Set(cur.players.map((p) => p.color));
           const color = [0, 1, 2, 3].find((c) => !used.has(c)) ?? 0;
-          const players = [...cur.players.filter((p) => p.id !== from), { id: from, name: m.name.slice(0, 18) || 'Hasta', color, char: m.char ?? 0 }];
+          const name = m.name.slice(0, 18) || 'Hasta';
+          const players = [...cur.players.filter((p) => p.id !== from), { id: from, name, color, char: m.char ?? 0 }];
           net.send(from, { t: 'welcome', you: from, color });
+          net.send(from, { t: 'room', room: cur.room! });
+          for (const cm of (cur.chat ?? []).slice(-20)) net.send(from, { t: 'chat', msg: cm });
           net.broadcast({ t: 'lobby', players });
-          setSession({ ...cur, players });
+          const j = sysMsg(`${name} odaya katıldı.`); net.broadcast({ t: 'chat', msg: j });
+          setSession((x) => (x ? { ...x, players, chat: [...(x.chat ?? []), j] } : x));
         } else if (m.t === 'char') {
           const players = cur.players.map((p) => (p.id === from ? { ...p, char: m.char } : p));
           net.broadcast({ t: 'lobby', players });
           setSession({ ...cur, players });
+        } else if (m.t === 'ready') {
+          const players = cur.players.map((p) => (p.id === from ? { ...p, ready: m.on } : p));
+          net.broadcast({ t: 'lobby', players });
+          setSession({ ...cur, players });
+        } else if (m.t === 'chat') {
+          const pl = cur.players.find((p) => p.id === from);
+          const msg: ChatMsg = { id: from, name: pl?.name ?? '?', color: pl?.color ?? 0, text: m.text.slice(0, 160) };
+          net.broadcast({ t: 'chat', msg }); pushChat(msg);
         }
       };
       net.onLeave = (pid) => {
         const cur = sessRef.current; if (!cur) return;
+        const gone = cur.players.find((p) => p.id === pid);
         const players = cur.players.filter((p) => p.id !== pid);
         net.broadcast({ t: 'lobby', players });
-        setSession({ ...cur, players });
+        const lm = sysMsg(`${gone?.name ?? 'Biri'} odadan ayrıldı.`); net.broadcast({ t: 'chat', msg: lm });
+        setSession((x) => (x ? { ...x, players, chat: [...(x.chat ?? []), lm] } : x));
       };
       setSession(s); setScreen('lobby');
     } catch (e: any) {
@@ -93,11 +131,13 @@ export default function App() {
     const net = new ClientNet();
     try {
       const id = await net.join(code.trim().toUpperCase());
-      const voice = await setupVoice(net);
-      const s: Session = { role: 'client', code: code.toUpperCase(), myId: id, players: [], net, voice };
+      const voice = await setupVoice(net, settings.mic);
+      const s: Session = { role: 'client', code: code.toUpperCase(), myId: id, players: [], net, voice, room: { name: '', diff: 'normal' }, chat: [] };
       net.onMessage = (m: ToClient) => {
-        if (m.t === 'lobby') update({ players: m.players });
-        else if (m.t === 'start') { update({ players: m.players }); setGameKey((k) => k + 1); setScreen('game'); }
+        if (m.t === 'lobby') { update({ players: m.players }); sessRef.current?.voice?.ensure(id, m.players.filter((p) => !p.bot).map((p) => p.id)); }
+        else if (m.t === 'room') update({ room: m.room });
+        else if (m.t === 'chat') pushChat(m.msg);
+        else if (m.t === 'start') { update({ players: m.players, ...(m.room ? { room: m.room } : {}) }); setGameKey((k) => k + 1); setScreen('game'); }
         else if (m.t === 'full') { setError('Oda dolu ya da oyun başlamış.'); leave(); }
       };
       net.onClose = () => { setError('Oda sahibi odadan çıktı. Oda kapandı.'); leave(); };
@@ -107,6 +147,26 @@ export default function App() {
       net.close();
       setError(e?.message ?? String(e));
     } finally { setBusy(false); }
+  }
+
+  function lobbyChat(text: string) {
+    const cur = sessRef.current; if (!cur) return;
+    if (cur.role === 'host') {
+      const me = cur.players.find((p) => p.id === cur.myId);
+      const msg: ChatMsg = { id: cur.myId, name: me?.name ?? settings.name, color: me?.color ?? 0, text };
+      (cur.net as HostNet).broadcast({ t: 'chat', msg }); pushChat(msg);
+    } else (cur.net as ClientNet).send({ t: 'chat', text });
+  }
+  function setRoom(patch: Partial<RoomInfo>) {
+    const cur = sessRef.current; if (!cur || cur.role !== 'host') return;
+    const room = { ...(cur.room ?? { name: '', diff: 'normal' }), ...patch } as RoomInfo;
+    (cur.net as HostNet).broadcast({ t: 'room', room });
+    setSession({ ...cur, room });
+  }
+  function setReady(on: boolean) {
+    const cur = sessRef.current; if (!cur || cur.role !== 'client') return;
+    (cur.net as ClientNet).send({ t: 'ready', on });
+    setSession({ ...cur, players: cur.players.map((p) => (p.id === cur.myId ? { ...p, ready: on } : p)) });
   }
 
   function solo(withBot: boolean) {
@@ -159,7 +219,7 @@ export default function App() {
 
   function start() {
     const cur = sessRef.current; if (!cur || cur.role !== 'host') return;
-    (cur.net as HostNet).broadcast({ t: 'start', players: cur.players });
+    (cur.net as HostNet).broadcast({ t: 'start', players: cur.players, room: cur.room });
     setGameKey((k) => k + 1);
     setScreen('game');
   }
@@ -173,7 +233,8 @@ export default function App() {
 
   useEffect(() => {
     const q = new URLSearchParams(location.search);
-    if (q.get('solo')) solo(q.get('bot') === '1');
+    if (q.get('join')) { setJoinCode(q.get('join')!.toUpperCase()); history.replaceState(null, '', '/'); setScreen('menu'); }
+    else if (q.get('solo')) solo(q.get('bot') === '1');
     else if (q.get('trailer')) trailer();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -191,7 +252,8 @@ export default function App() {
     );
   }
   if (screen === 'lobby' && session) {
-    return <Lobby session={session} error={error} onStart={start} onLeave={leave} onAddBot={addBot} onRemoveBot={removeBot} onChar={changeChar} myChar={settings.char} />;
+    return <Lobby session={session} error={error} settings={settings} onSettings={setSettings} onStart={start} onLeave={leave} onAddBot={addBot} onRemoveBot={removeBot}
+      onChar={changeChar} myChar={settings.char} onChat={lobbyChat} onRoom={setRoom} onReady={setReady} onMic={enableMic} talkers={talkers} />;
   }
   if (screen === 'splash') {
     return <Splash onStart={() => { sessionStorage.setItem('mw-intro-seen', '1'); trailer(); }} onSkip={() => { sessionStorage.setItem('mw-intro-seen', '1'); setScreen('menu'); }} />;
@@ -199,7 +261,7 @@ export default function App() {
   return (
     <Menu
       settings={settings} setSettings={setSettings} busy={busy} error={error}
-      onCreate={createRoom} onJoin={joinRoom} onSolo={solo}
+      onCreate={createRoom} onJoin={joinRoom} onSolo={solo} joinCode={joinCode}
     />
   );
 }

@@ -1,11 +1,46 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Settings } from '../game/Game';
 import { DEFAULT_SETTINGS } from './settings';
+import { BIND_LIST, DEFAULT_KEYS, keyLabel, keysOf, type Bind } from '../game/keys';
 
 interface Props { settings: Settings; onChange: (s: Settings) => void; inGame?: boolean }
-type Tab = 'audio' | 'controls' | 'video' | 'game';
+type Tab = 'audio' | 'controls' | 'keys' | 'video' | 'game';
 
-const TABS: [Tab, string][] = [['audio', 'Ses'], ['controls', 'Kontroller'], ['video', 'Görüntü'], ['game', 'Oyun']];
+const TABS: [Tab, string][] = [['audio', 'Ses'], ['controls', 'Kontroller'], ['keys', 'Tuşlar'], ['video', 'Görüntü'], ['game', 'Oyun']];
+
+/** tuş atama satırları: tıkla → bir tuşa ya da fare düğmesine bas */
+function KeyBinds({ settings, onChange }: { settings: Settings; onChange: (s: Settings) => void }) {
+  const [wait, setWait] = useState<Bind | null>(null);
+  const k = keysOf(settings.keys);
+  const assign = (b: Bind, code: string) => {
+    const next: Record<string, string> = { ...k };
+    for (const [o] of BIND_LIST) if (o !== b && next[o] === code) next[o] = k[b];   // çakışan tuş yer değiştirir
+    next[b] = code; onChange({ ...settings, keys: next as Record<Bind, string> }); setWait(null);
+  };
+  useEffect(() => {
+    if (!wait) return;
+    const kd = (e: KeyboardEvent) => { e.preventDefault(); e.stopPropagation(); if (e.code === 'Escape') { setWait(null); return; } assign(wait, e.code); };
+    const md = (e: MouseEvent) => { if (e.button === 0) return; e.preventDefault(); assign(wait, 'Mouse' + e.button); };
+    window.addEventListener('keydown', kd, true); window.addEventListener('mousedown', md, true);
+    return () => { window.removeEventListener('keydown', kd, true); window.removeEventListener('mousedown', md, true); };
+  });
+  return (
+    <>
+      <div className="kb-list">
+        {BIND_LIST.map(([b, label]) => (
+          <div key={b} className="kb-row">
+            <span>{label}</span>
+            <button className={`kb-key ${wait === b ? 'wait' : ''} ${k[b] !== DEFAULT_KEYS[b] ? 'changed' : ''}`} onClick={() => setWait(wait === b ? null : b)} onContextMenu={(e) => e.preventDefault()}>
+              {wait === b ? 'Bir tuşa bas…' : keyLabel(k[b])}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div className="kb-foot"><small>Tıkla, sonra yeni tuşa bas (ESC: vazgeç). Aynı tuş başka eylemdeyse yer değiştirir.</small>
+        <button onClick={() => onChange({ ...settings, keys: { ...DEFAULT_KEYS } })}>Tuşları sıfırla</button></div>
+    </>
+  );
+}
 const PRESETS: [string, number, boolean][] = [['Düşük', 0.75, false], ['Orta', 1, false], ['Yüksek', 1.5, true], ['Ultra', 2, true]];
 
 /** Kısa bir deneme sesi (ses seviyesini duymak için) */
@@ -65,6 +100,7 @@ export function SettingsPanel({ settings, onChange, inGame }: Props) {
             <Toggle label="Titreşim" hint="Mobil cihazlarda" value={settings.vibration !== false} onChange={(v) => set('vibration', v)} />
           </>
         )}
+        {tab === 'keys' && <KeyBinds settings={settings} onChange={onChange} />}
         {tab === 'video' && (
           <>
             <div className="sp-row">

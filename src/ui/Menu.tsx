@@ -9,6 +9,18 @@ import { IosTip } from './IosTip';
 import { ICONS, Icon } from './TouchControls';
 import { isTouchDevice } from '../game/Game';
 
+import { keyLabel, keysOf } from '../game/keys';
+import type { Settings as S2 } from '../game/Game';
+/** atanmış tuşlarla kontrol listesi */
+export function controlsFor(st?: S2): [string, string][] {
+  const k = keysOf(st?.keys); const L = keyLabel;
+  return [
+    [`${L(k.forward)} ${L(k.left)} ${L(k.back)} ${L(k.right)}`, 'Hareket'], [L(k.run), 'Koş (gürültülü)'], [L(k.crouch), 'Çömel / sessiz'], ['FARE', 'Etrafa bak'],
+    [`${L(k.interact)} (basılı)`, 'Ara · etkileşim · kaldır'], [`${L(k.breath)} (basılı)`, 'Dolapta nefes tut'],
+    [L(k.flash), 'Fener'], [`${L(k.charge)} (basılı)`, 'Feneri şarj et'], [k.shoot === 'KeyG' ? 'G / SAĞ TIK' : L(k.shoot), 'Kurusıkı ateşle'], [L(k.pill), 'Sakinleştirici'],
+    [L(k.journal), 'Defter & notlar'], [`${L(k.talk)} (basılı)`, 'Telsiz'], [L(k.chat), 'Sohbet'], ['ESC', 'Duraklat'],
+  ];
+}
 export const CONTROLS: [string, string][] = [
   ['W A S D', 'Hareket'], ['SHIFT', 'Koş (gürültülü)'], ['C', 'Çömel / sessiz'], ['FARE', 'Etrafa bak'],
   ['E (basılı)', 'Ara · etkileşim · kaldır'], ['E', 'Dolaba gir / çık'], ['BOŞLUK (basılı)', 'Dolapta nefes tut'],
@@ -29,11 +41,13 @@ type Panel = '' | 'play' | 'char' | 'how' | 'settings';
 interface Props {
   settings: Settings; setSettings: (s: Settings) => void; busy: boolean; error: string;
   onCreate: () => void; onJoin: (code: string) => void; onSolo: (bot: boolean) => void;
+  joinCode?: string;
 }
 
-export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onSolo }: Props) {
+export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onSolo, joinCode }: Props) {
   const [panel, setPanel] = useState<Panel>('');
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(joinCode ?? '');
+  useEffect(() => { if (joinCode) { setCode(joinCode); setPanel('play'); } }, [joinCode]);
   // iPhone'da ilk açılışta tam ekran yolunu bir kez göster
   const [iosTip, setIosTip] = useState(() => isIPhone() && !isStandalone() && !localStorage.getItem('mw-ios-tip'));
   useEffect(() => { if (iosTip) localStorage.setItem('mw-ios-tip', '1'); }, [iosTip]);
@@ -125,7 +139,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
                 <div>📻 <b>Arkadaşının sesi</b> koridorun sonundan geliyorsa... o olmayabilir.</div>
                 <div>🫁 Yakalanırsan arkadaşın seni kaldırabilir. Herkes düşerse ortak <b>nefes</b> hakkı azalır.</div>
               </div>
-              <div className="controls-grid">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>
+              <div className="controls-grid">{controlsFor(settings).map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>
             </div>
           )}
           {panel === 'settings' && (

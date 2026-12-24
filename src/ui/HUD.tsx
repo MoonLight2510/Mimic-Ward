@@ -2,7 +2,8 @@ import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { HudState } from '../game/Game';
 import { PLAYER_COLORS } from '../game/types';
 import { NOTES } from '../game/story';
-import { CONTROLS } from './Menu';
+import { controlsFor } from './Menu';
+import { keyLabel, keysOf } from '../game/keys';
 import { ICONS, Icon } from './TouchControls';
 import { SettingsPanel } from './SettingsPanel';
 import type { Settings } from '../game/Game';
@@ -10,6 +11,7 @@ import type { Settings } from '../game/Game';
 interface Props {
   s: HudState; onResume: () => void; onExit: () => void; onRetry?: () => void; onSkip: () => void; onReadNote: (n: number) => void;
   code: string; trailer: boolean; settings: Settings; onSettings: (s: Settings) => void;
+  onChat?: (text: string | null) => void; onOpenChat?: () => void;
 }
 
 // ek çizgi ikonlar
@@ -46,11 +48,13 @@ function Marker({ m }: { m: NonNullable<HudState['marker']> }) {
 function parsePrompt(p: string) {
   const hold = p.includes('basılı');
   const key = /\[([^\]]+)\]/.exec(p)?.[1]?.split(' ')[0] ?? '';
+  void 0;
   const text = p.replace(/\[[^\]]+\]\s*/, '').trim();
   return { hold, key, text: text.charAt(0).toLocaleUpperCase('tr-TR') + text.slice(1) };
 }
 
-export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, trailer, settings, onSettings }: Props) {
+export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, trailer, settings, onSettings, onChat, onOpenChat }: Props) {
+  const [draft, setDraft] = useState('');
   const [zoneShown, setZoneShown] = useState('');
   const [showSet, setShowSet] = useState(false);
   const zoneRef = useRef('');
@@ -74,7 +78,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
     );
   }
 
-  const paused = !s.locked && !s.ended && !s.file && !s.note && !s.jumpscare && !location.search.includes('debug');
+  const paused = !s.locked && !s.ended && !s.file && !s.note && !s.jumpscare && !s.chatOpen && !location.search.includes('debug');
   const active = !s.downed && !s.jumpscare && !s.hidden;
   const pr = s.prompt ? parsePrompt(s.prompt) : null;
   const feedMax = s.touch ? 2 : 4;
@@ -83,6 +87,26 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
 
   return (
     <div className={`hud v6 ${s.touch ? 'touch' : ''}`}>
+      {/* sohbet */}
+      {(s.chat.length > 0 || s.chatOpen) && !s.ended && (
+        <div className={`g-chat ${s.chatOpen ? 'open' : ''}`}>
+          <div className="g-chat-log">{s.chat.map((m, i) => <div key={m.at + '-' + i} className={m.sys ? 'sys' : ''}>{!m.sys && <b style={{ color: PLAYER_COLORS[m.color % 4] }}>{m.name}:</b>} {m.text}</div>)}</div>
+          {s.chatOpen && (
+            <form className="g-chat-in" onSubmit={(e) => { e.preventDefault(); onChat?.(draft); setDraft(''); }}>
+              <input autoFocus value={draft} maxLength={160} placeholder="Mesaj yaz… (ENTER gönder, ESC kapat)" onChange={(e) => setDraft(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Escape') { setDraft(''); onChat?.(null); } }} onBlur={() => { if (!draft) onChat?.(null); }} />
+            </form>
+          )}
+        </div>
+      )}
+      {/* sesli konuşma göstergesi */}
+      {s.voice && !s.ended && (
+        <div className="g-voice">
+          <div className={`g-mic ${s.micLevel > 0.08 ? 'on' : ''}`} style={{ ['--lv' as string]: String(s.micLevel) }}>🎙{s.voiceMode === 'ptt' && <small>{s.touch ? '' : 'bas-konuş'}</small>}</div>
+          {s.talkers.map((n) => <div key={n} className="g-talker">🔊 {n}</div>)}
+        </div>
+      )}
+      {s.touch && !s.chatOpen && !s.ended && <button className="g-chat-btn" onPointerDown={(e) => { e.stopPropagation(); onOpenChat?.(); }}>💬</button>}
       {s.hidden && (
         <div className={`locker-view ${s.hidden.danger > 0.4 ? 'danger' : ''}`}>
           <div className="slats" />
@@ -110,7 +134,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       )}
       {pr && active && (
         <div className="h-prompt" key={pr.text}>
-          {!s.touch && pr.key && <kbd>{pr.key}</kbd>}
+          {!s.touch && pr.key && <kbd>{pr.key === 'E' ? keyLabel(keysOf(settings?.keys).interact) : pr.key}</kbd>}
           <div><b>{pr.text}</b>{pr.hold && <small>{s.touch ? 'basılı tut' : 'BASILI TUT'}</small>}</div>
         </div>
       )}
@@ -271,7 +295,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
               <div className="big">DURAKLATILDI</div>
               {code && <div className="hint">Oda kodu: <b>{code}</b></div>}
               <div className="resume-btn">▶ Devam etmek için {s.touch ? 'dokun' : 'tıkla'}</div>
-              {!s.touch && <div className="controls-grid mini">{CONTROLS.map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
+              {!s.touch && <div className="controls-grid mini">{controlsFor(settings).map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>}
               <div className="menu-buttons">
                 <button onClick={(e) => { e.stopPropagation(); setShowSet(true); }}>AYARLAR</button>
                 <button onClick={(e) => { e.stopPropagation(); onExit(); }}>ANA MENÜYE DÖN</button>

@@ -1,14 +1,19 @@
 // Sunucu-otoriter simülasyon (oda sahibinin tarayıcısında çalışır)
 import { SEARCH_TIME, buildInteractables, type Interactable } from './interactables';
 import { CELL, ROOMS, VENTS, cellAt, cellCenter, findAll, isSolid, roomAt, toCell } from './map';
-import { MonsterAI } from './monster';
+import { DIFF, MonsterAI } from './monster';
 import { bfs, lineOfSight } from './pathfinding';
 import { rng } from '../engine/textures';
 import { NOTES } from './story';
-import type { DeathVariant, GameEvent, ItemType, LobbyPlayer, PlayerNet, ToClient, ToHost, WorldState } from './types';
+import type { DeathVariant, Difficulty, GameEvent, ItemType, LobbyPlayer, PlayerNet, ToClient, ToHost, WorldState } from './types';
 
-export const BLEED_OUT = 30;   // yerde bu kadar saniye kaldırılmazsan ölürsün
-export const ROOM_TIME = 35;
+// zorluğa göre değişir (setDifficulty); canlı bağlama ile Game de güncel değeri görür
+export let BLEED_OUT = 30;   // yerde bu kadar saniye kaldırılmazsan ölürsün
+export let ROOM_TIME = 35;
+export function setDifficulty(d: Difficulty = 'normal') {
+  const T = { easy: [42, 45, 0.85, 0.7], normal: [30, 35, 1, 1], hard: [22, 27, 1.15, 1.35] }[d];
+  BLEED_OUT = T[0]; ROOM_TIME = T[1]; DIFF.speed = T[2]; DIFF.hearing = T[3];
+}
 const STUN = 15;
 export const GATE_TIME = 25;   // zincir kesildikten sonra kapı motoru
 const EAST_ROOMS = ['xray', 'laundry', 'chapel', 'director'];
@@ -40,7 +45,8 @@ export class HostSim {
   private snapTimer = 0;
   private spawns = findAll('S');
 
-  constructor(lobby: LobbyPlayer[], private out: (m: ToClient) => void) {
+  constructor(lobby: LobbyPlayer[], private out: (m: ToClient) => void, diff: Difficulty = 'normal') {
+    setDifficulty(diff);
     this.world = initialWorld(lobby.length);
     lobby.forEach((lp, i) => {
       const s = this.spawns[i % this.spawns.length];
@@ -117,6 +123,11 @@ export class HostSim {
     } else if (m.t === 'shoot') this.shoot(p, m.yaw, m.pitch);
     else if (m.t === 'pill') {
       if (w.pills > 0 && !p.downed) { w.pills--; this.emit({ e: 'pill', pid }); }
+    } else if (m.t === 'voice') {
+      // konuşma sesi: yüksekliğine göre 5–20 m'den duyulur (dolapta bile)
+      if (p.dead || p.escaped || w.ended) return;
+      const lv = Math.max(0, Math.min(1, m.level));
+      this.monster.hear(p.x, p.z, (5 + lv * 15) * DIFF.hearing, this.mh());
     }
   }
 

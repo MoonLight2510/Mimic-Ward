@@ -94,7 +94,7 @@ export function buildSkinned(charId: number, opts: { label?: string; labelColor?
     _v.applyQuaternion(pw.invert());
     _q.setFromUnitVectors(axis(b), _v);
     if (k >= 1) b.quaternion.copy(_q); else b.quaternion.slerp(_q, k);
-    b.updateMatrixWorld(true);
+    b.updateWorldMatrix(false, false);
   };
   const D = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
   let crawlT = 0, crouchK = 0, downK = 0, aimK = 0;
@@ -156,7 +156,9 @@ let monsterBase: Base | undefined;
 let monsterLoading: Promise<void> | null = null;
 export function preloadMonster(): Promise<void> {
   if (monsterLoading) return monsterLoading;
-  monsterLoading = new GLTFLoader().loadAsync('/models/monster.glb').then((g: GLTF) => {
+  // telefonda hafif model (daha az üçgen, daha küçük dosya)
+  const lite = matchMedia('(pointer: coarse)').matches || location.search.includes('lite');
+  monsterLoading = new GLTFLoader().loadAsync(lite ? '/models/monster_lite.glb' : '/models/monster.glb').then((g: GLTF) => {
     const get = (n: string) => g.animations.find((a) => a.name === n)!;
     // gövde ve kafa normalleri dosyada yok (boyut için) → burada üret
     g.scene.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh && !m.geometry.attributes.normal) m.geometry.computeVertexNormals(); });
@@ -213,7 +215,7 @@ export function buildSkinnedMonster(): MM | null {
     _v.applyQuaternion(pw.invert());
     _q.setFromUnitVectors(axis(b), _v);
     if (k >= 1) b.quaternion.copy(_q); else b.quaternion.slerp(_q, k);
-    b.updateMatrixWorld(true);
+    b.updateWorldMatrix(false, false);
   };
   // canavar +Z'ye baktığı için sol taraf +X'tedir
   const D = (x: number, y: number, z: number) => new THREE.Vector3(-x, y, z);
@@ -227,7 +229,7 @@ export function buildSkinnedMonster(): MM | null {
     qa.premultiply(qb.setFromAxisAngle(fw, ang));
     qa.premultiply(b.parent!.getWorldQuaternion(qb).invert());
     b.quaternion.slerp(qa, k);
-    b.updateMatrixWorld(true);
+    b.updateWorldMatrix(false, false);
   };
   // açılan kafanın iki yarısı arasında gerilen et/salya telleri
   const strandMat = new THREE.MeshStandardMaterial({ color: '#4a0608', roughness: 0.12 });
@@ -332,7 +334,7 @@ export function buildSkinnedMonster(): MM | null {
       }
       const open = scare ? 0.58 + Math.random() * 0.07 : agitated ? 0.12 + Math.abs(Math.sin(t * 7)) * 0.14 : 0.0 + Math.max(0, Math.sin(t * 0.8) - 0.6) * 0.12;
       halves[0].rotation.y = -open; halves[1].rotation.y = open;
-      g.updateMatrixWorld(true); updStrands(open);
+      if (open > 0.08 || strands.some((s) => s.m[0].visible)) { g.updateMatrixWorld(true); updStrands(open); }
     },
   };
 }

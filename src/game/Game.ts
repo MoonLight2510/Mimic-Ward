@@ -160,6 +160,24 @@ export class Game {
   private monster: MonsterModel;
   private jsMonster: MonsterModel;
   private lightPool: THREE.PointLight[] = [];
+  /** telefon / düşük ayar: ağır efektler kapalı */
+  private lowGfx = false;
+  /** uzaktaki eşyaları gizle (telefonda çizim yükünü büyük ölçüde azaltır) */
+  private cullList: { o: THREE.Object3D; x: number; z: number }[] | null = null; private cullT = 0;
+  private cullFar(dt: number) {
+    this.cullT -= dt; if (this.cullT > 0) return; this.cullT = 0.25;
+    if (!this.cullList) {
+      this.cullList = [];
+      for (const c of this.level.root.children) if (c.type === 'Group' && (!c.name || /^vent/.test(c.name))) this.cullList.push({ o: c, x: c.position.x, z: c.position.z });
+    }
+    const R = this.lowGfx ? 17 : 32, cp = this.camera.position;
+    for (const e of this.cullList) e.o.visible = Math.hypot(e.x - cp.x, e.z - cp.z) < R;
+  }
+  /** telefonda canavarın saç telleri gizlenir (~50 bin üçgen) */
+  private liteMonster(m: MonsterModel) {
+    if (!this.lowGfx) return;
+    m.group.traverse((o) => { if (/^sac\d/.test(o.name)) o.visible = false; });
+  }
   private poolTimer = 0;
   private fear = 0;
   private hbTimer = 0; private crackTimer = 3; private mStepAcc = 0;
@@ -196,11 +214,12 @@ export class Game {
     this.world = initialWorld(lobby.length);
     const me = lobby.find((p) => p.id === myId);
     this.ch = charOf(me?.char ?? settings.char);
+    this.lowGfx = this.touch || settings.quality < 1;
     if (this.touch) this.locked = true;
 
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.maxPr = Math.min(window.devicePixelRatio || 1, this.touch ? 2 : Math.max(1, settings.quality));
-    this.pr = Math.min(this.maxPr, this.touch ? 1.25 : this.maxPr);
+    this.maxPr = Math.min(window.devicePixelRatio || 1, this.touch ? Math.min(1.35, Math.max(0.75, settings.quality)) : Math.max(1, settings.quality));
+    this.pr = Math.min(this.maxPr, this.touch ? 0.9 : this.maxPr);
     this.renderer.setPixelRatio(this.pr);
     this.renderer.setSize(container.clientWidth, container.clientHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -217,15 +236,17 @@ export class Game {
     this.scene.add(new THREE.HemisphereLight('#7d8f96', '#2a2420', 0.3 * settings.brightness));
     this.scene.add(new THREE.AmbientLight('#a0b0b0', 0.07 * settings.brightness));
     // hafif ortam yansıması: ıslak zemin, ten ve metal daha gerçekçi parlar
-    const pm = new THREE.PMREMGenerator(this.renderer);
-    this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
-    this.scene.environmentIntensity = 0.022 * settings.brightness;
+    if (!this.lowGfx) {
+      const pm = new THREE.PMREMGenerator(this.renderer);
+      this.scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; pm.dispose();
+      this.scene.environmentIntensity = 0.022 * settings.brightness;
+    }
 
     this.level = buildLevel(this.items);
     if (shadows) this.level.root.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) { const mat = m.material as THREE.Material; m.castShadow = !mat.transparent; m.receiveShadow = true; } });
     this.scene.add(this.level.root);
 
-    for (let i = 0; i < (this.touch ? 5 : 8); i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); l.position.set(0, -10, 0); this.scene.add(l); this.lightPool.push(l); }
+    for (let i = 0; i < (this.lowGfx ? 4 : 8); i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); l.position.set(0, -10, 0); this.scene.add(l); this.lightPool.push(l); }
 
     this.flash = new THREE.SpotLight('#ffecc8', 0, 30, 0.48, 0.5, 1.4);
     this.flash.position.set(0.2, -0.2, -0.6);
@@ -240,7 +261,7 @@ export class Game {
     this.camera.add(this.gun);
     this.muzzle = new THREE.PointLight('#ffb060', 0, 8, 2); this.muzzle.position.set(-0.2, -0.18, -0.6); this.camera.add(this.muzzle);
 
-    this.monster = buildMonster();
+    this.monster = buildMonster(); this.liteMonster(this.monster);
     if (shadows) this.monster.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = true; });
     this.scene.add(this.monster.group);
     this.jsMonster = buildMonster(); this.jsMonster.group.visible = false; this.jsMonster.eyeLight.distance = 2.5;
@@ -251,9 +272,10 @@ export class Game {
       if (this.disposed) return;
       const m = buildMonster(); if (m.faceY === undefined) return;
       const swap = (old: MonsterModel, parent: THREE.Object3D) => { old.group.removeFromParent(); m.group.visible = old.group.visible; parent.add(m.group); };
-      swap(this.monster, this.scene); m.group.position.copy(this.monster.group.position); this.monster = m;
+      swap(this.monster, this.scene); m.group.position.copy(this.monster.group.position); this.monster = m; this.liteMonster(m);
+      const ph0 = this.phantom; void ph0;
       const j = buildMonster(); this.jsMonster.group.removeFromParent(); j.group.visible = false; this.camera.add(j.group); this.jsMonster = j;
-      const ph = buildMonster(); this.phantom.group.removeFromParent(); ph.group.visible = false; this.scene.add(ph.group); this.phantom = ph;
+      const ph = buildMonster(); this.liteMonster(ph); this.phantom.group.removeFromParent(); ph.group.visible = false; this.scene.add(ph.group); this.phantom = ph;
     });
     const jsLight = new THREE.PointLight('#ff4a30', 0, 3, 2); jsLight.position.set(0, 0.3, -0.3); this.camera.add(jsLight); jsLight.name = 'jsLight';
 
@@ -268,7 +290,7 @@ export class Game {
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.014, color: '#d8d0c0', transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false; this.scene.add(this.dust);
 
-    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.touch ? 2 : 4);
+    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.lowGfx ? 0 : 4, !this.lowGfx);
     this.fx.setSize(container.clientWidth, container.clientHeight);
     if (this.touch) this.fx.bloom.enabled = false;
 
@@ -705,12 +727,14 @@ export class Game {
     if (this.fpsTime > 2) {
       const fps = this.fpsFrames / this.fpsTime; this.fpsFrames = 0; this.fpsTime = 0;
       let np = this.pr;
-      if (fps < 32 && this.pr > 0.7) np = Math.max(0.7, this.pr - 0.15);
-      else if (fps > 56 && this.pr < this.maxPr) np = Math.min(this.maxPr, this.pr + 0.1);
+      const floor = this.touch ? 0.55 : 0.7;
+      if (fps < (this.touch ? 40 : 32) && this.pr > floor) np = Math.max(floor, this.pr - (fps < 25 ? 0.25 : 0.12));
+      else if (fps > 57 && this.pr < this.maxPr) np = Math.min(this.maxPr, this.pr + 0.08);
       if (np !== this.pr) { this.pr = np; this.renderer.setPixelRatio(np); this.fx.setSize(this.container.clientWidth, this.container.clientHeight); }
     }
     this.sim?.tick(dt);
     this.update(dt, t);
+    this.cullFar(dt);
     this.fx.render();
   };
 

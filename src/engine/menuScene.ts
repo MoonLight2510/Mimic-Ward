@@ -35,7 +35,8 @@ export class MenuScene {
 
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    const touch = matchMedia('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1 : 1.5));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     host.appendChild(this.renderer.domElement);
@@ -59,7 +60,7 @@ export class MenuScene {
     const dg = new THREE.BufferGeometry(); dg.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.016, color: '#e8e0d0', transparent: true, opacity: 0.45, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false; this.scene.add(this.dust);
-    this.fx = new PostFX(this.renderer, this.scene, this.camera);
+    this.fx = new PostFX(this.renderer, this.scene, this.camera, 0, !matchMedia('(pointer: coarse)').matches);
     this.resize();
     window.addEventListener('resize', this.resize);
     this.loop();

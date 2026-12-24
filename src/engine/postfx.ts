@@ -73,7 +73,7 @@ export class PostFX {
   bloom: UnrealBloomPass;
   fxaa: ShaderPass;
   private renderer: THREE.WebGLRenderer;
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 0) {
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 0, bloom = true) {
     this.renderer = renderer;
     // MSAA: ince ayrıntılar (gözler, parmaklar, saçlar) titreşmesin
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -83,7 +83,8 @@ export class PostFX {
     this.composer.addPass(new RenderPass(scene, camera));
     const s = renderer.getSize(new THREE.Vector2());
     this.bloom = new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), 0.32, 0.45, 0.92);
-    this.composer.addPass(this.bloom);
+    this.bloom.enabled = bloom;
+    if (bloom) this.composer.addPass(this.bloom);
     this.pass = new ShaderPass(HorrorShader);
     this.composer.addPass(this.pass);
     this.composer.addPass(new OutputPass());

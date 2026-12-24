@@ -136,7 +136,7 @@ export default function App() {
       net.onMessage = (m: ToClient) => {
         if (m.t === 'lobby') { update({ players: m.players }); sessRef.current?.voice?.ensure(id, m.players.filter((p) => !p.bot).map((p) => p.id)); }
         else if (m.t === 'room') update({ room: m.room });
-        else if (m.t === 'chat') pushChat(m.msg);
+        else if (m.t === 'chat') { if (m.msg.id !== id) pushChat(m.msg); }
         else if (m.t === 'start') { update({ players: m.players, ...(m.room ? { room: m.room } : {}) }); setGameKey((k) => k + 1); setScreen('game'); }
         else if (m.t === 'full') { setError('Oda dolu ya da oyun başlamış.'); leave(); }
       };
@@ -155,7 +155,11 @@ export default function App() {
       const me = cur.players.find((p) => p.id === cur.myId);
       const msg: ChatMsg = { id: cur.myId, name: me?.name ?? settings.name, color: me?.color ?? 0, text };
       (cur.net as HostNet).broadcast({ t: 'chat', msg }); pushChat(msg);
-    } else (cur.net as ClientNet).send({ t: 'chat', text });
+    } else {
+      const me = cur.players.find((p) => p.id === cur.myId);
+      pushChat({ id: cur.myId, name: me?.name ?? settings.name, color: me?.color ?? 0, text });
+      (cur.net as ClientNet).send({ t: 'chat', text });
+    }
   }
   function setRoom(patch: Partial<RoomInfo>) {
     const cur = sessRef.current; if (!cur || cur.role !== 'host') return;

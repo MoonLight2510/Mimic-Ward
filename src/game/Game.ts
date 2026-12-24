@@ -372,7 +372,7 @@ export class Game {
 
   private onServer(m: ToClient) {
     if (m.t === 'restart') { this.keepNet = true; this.onRestart(); return; }
-    if (m.t === 'chat') { this.addChat(m.msg); return; }
+    if (m.t === 'chat') { if (m.msg.id !== this.myId || this.role !== 'client') this.addChat(m.msg); return; }
     if (m.t === 'snap') {
       this.world = m.world;
       this.monsterNet = m.monster;
@@ -863,7 +863,11 @@ export class Game {
   }
   sendChat(text: string) {
     const t = text.trim(); if (!t) return;
-    if (this.role === 'client') (this.net as ClientNet).send({ t: 'chat', text: t });
+    if (this.role === 'client') {
+      const me = this.lobby.find((p) => p.id === this.myId);
+      this.addChat({ id: this.myId, name: me?.name ?? '?', color: me?.color ?? 0, text: t.slice(0, 160) });
+      (this.net as ClientNet).send({ t: 'chat', text: t });
+    }
     else this.relayChat(this.myId, t);
   }
   setChatOpen(on: boolean) { this.chatOpen = on; this.keys.clear(); this.held.clear(); this.hudTimer = 0; if (!on && !this.touch) this.requestLock(); }

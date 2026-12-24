@@ -91,7 +91,7 @@ export class ClientNet {
       });
       this.peer.on('call', (c) => this.onCall(c));
       this.peer.on('open', (myId) => {
-        this.conn = this.peer.connect(PREFIX + code.toUpperCase(), { reliable: true });
+        this.conn = this.peer.connect(PREFIX + code.toUpperCase(), { reliable: true, serialization: 'json' });
         this.conn.on('open', () => {
           clearTimeout(to); res(myId);
           this.last = performance.now();

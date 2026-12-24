@@ -199,7 +199,7 @@ void main() {
     vec3 c1 = vec3(1.0, 0.92, 0.65), c2 = vec3(1.0, 0.45, 0.08), c3 = vec3(0.55, 0.06, 0.01);
     vec3 col = vLife < 0.3 ? mix(c1, c2, vLife / 0.3) : mix(c2, c3, (vLife - 0.3) / 0.7);
     float f = smoothstep(0.0, 0.1, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
-    gl_FragColor = vec4(col * 1.8, m * f);
+    gl_FragColor = vec4(col * 1.25, m * f * 0.85);
   }
   if (gl_FragColor.a < 0.004) discard;
 }`;
@@ -279,7 +279,7 @@ export class FireFX {
     const j = F.length;
     if (j) this.light.position.set(cx / j, cy / j + 0.2, cz / j);
     const fl = 0.75 + Math.sin(t * 17) * 0.12 + Math.sin(t * 31 + 1) * 0.08 + Math.random() * 0.12;
-    this.light.intensity = this.intensity * 18 * fl * Math.min(1, j / 60);
+    this.light.intensity = this.intensity * 9 * fl * Math.min(1, j / 60);
   }
   dispose() { this.flames.dispose(); this.smoke.dispose(); this.light.intensity = 0; }
 }

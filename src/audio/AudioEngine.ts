@@ -375,9 +375,75 @@ export class AudioEngine {
   objective() { const t = this.now; this.tone(this.sfx, t, 'sine', 523, 523, 0.25, 0.1); this.tone(this.sfx, t + 0.12, 'sine', 784, 784, 0.4, 0.1); }
 
   distantScream(x: number, z: number) {
-    const p = this.panner(x, 1.6, z, 6); const t = this.now;
-    this.roar(p, t, { base: 70, peak: 110, end: 55, dur: 1.4, vol: 0.4 });
-    setTimeout(() => p.disconnect(), 2000);
+    const p = this.panner(x, 1.6, z, 6);
+    const lp = this.ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1400; lp.connect(p);
+    this.humanScream({ dest: lp, female: Math.random() < 0.5, dur: 1.6 + Math.random() * 0.8, vol: 0.55 });
+    setTimeout(() => { lp.disconnect(); p.disconnect(); }, 3500);
+  }
+
+  /**
+   * Gerçekçi insan çığlığı: iki ses teli + 3 formant + nefes gürültüsü + pürüz.
+   * Üst frekanslar kesilir, kulak tırmalamaz.
+   */
+  humanScream(o: { dest?: AudioNode; female?: boolean; dur?: number; vol?: number; pitch?: number; agony?: boolean } = {}) {
+    const c = this.ctx, t = this.now;
+    const dur = o.dur ?? 1.8, vol = o.vol ?? 0.5;
+    const f0 = (o.female ? 380 : 250) * (o.pitch ?? 1) * (0.92 + Math.random() * 0.16);
+    const out = c.createGain(); out.gain.value = vol; out.connect(o.dest ?? this.sfx);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3000; lp.Q.value = 0.5; lp.connect(out);
+    // genlik: hızlı yükseliş, kırılan nefes, sönme
+    const env = c.createGain();
+    env.gain.setValueAtTime(0.0001, t); env.gain.exponentialRampToValueAtTime(1, t + 0.07);
+    env.gain.setValueAtTime(1, t + dur * 0.55); env.gain.exponentialRampToValueAtTime(0.25, t + dur * 0.85); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    // pürüz (gırtlak titremesi)
+    const rough = c.createGain(); rough.gain.value = 0.75;
+    const tr = c.createOscillator(); tr.frequency.value = 10 + Math.random() * 6; const trg = c.createGain(); trg.gain.value = o.agony ? 0.35 : 0.2;
+    tr.connect(trg).connect(rough.gain); tr.start(t); tr.stop(t + dur + 0.1);
+    rough.connect(env).connect(lp);
+    const form = c.createGain(); form.connect(rough);
+    for (const [f, q, g] of [[o.female ? 950 : 750, 7, 1.0], [o.female ? 1450 : 1200, 9, 0.7], [o.female ? 2800 : 2500, 11, 0.25]] as const) {
+      const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+      const gg = c.createGain(); gg.gain.value = g; form.connect(bp).connect(gg).connect(rough);
+    }
+    const src = c.createGain(); src.gain.value = 0.5; src.connect(form);
+    for (const [mul, det] of [[1, 0], [1, 14], [2, -8]] as const) {
+      const osc = c.createOscillator(); osc.type = 'sawtooth'; osc.detune.value = det;
+      osc.frequency.setValueAtTime(f0 * mul * 0.8, t);
+      osc.frequency.exponentialRampToValueAtTime(f0 * mul * 1.25, t + 0.18);
+      osc.frequency.linearRampToValueAtTime(f0 * mul * (o.agony ? 1.4 : 1.15), t + dur * 0.5);
+      osc.frequency.exponentialRampToValueAtTime(f0 * mul * 0.7, t + dur);
+      const vib = c.createOscillator(); vib.frequency.value = 5.5 + Math.random() * 2; const vg = c.createGain(); vg.gain.value = f0 * mul * 0.035;
+      vib.connect(vg).connect(osc.frequency); vib.start(t); vib.stop(t + dur + 0.1);
+      const og = c.createGain(); og.gain.value = mul === 2 ? 0.25 : 0.5; osc.connect(og).connect(src);
+      osc.start(t); osc.stop(t + dur + 0.1);
+    }
+    // nefes / hırıltı
+    const n = this.noiseSrc(); const nb = c.createBiquadFilter(); nb.type = 'bandpass'; nb.frequency.value = 1600; nb.Q.value = 0.8;
+    const ng = c.createGain(); ng.gain.value = 0.18; n.connect(nb).connect(ng).connect(env); n.start(t); n.stop(t + dur + 0.1);
+    setTimeout(() => out.disconnect(), (dur + 1) * 1000);
+  }
+
+  /** derinden gelen metal inleme (borular) */
+  groan(x: number, z: number) {
+    const p = this.panner(x, 2, z, 8); const t = this.now; const c = this.ctx;
+    const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(48, t); o.frequency.linearRampToValueAtTime(37, t + 3.5);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 14; bp.frequency.setValueAtTime(320, t); bp.frequency.linearRampToValueAtTime(180, t + 3.5);
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.8);
+    o.connect(bp).connect(g).connect(p); o.start(t); o.stop(t + 4);
+    setTimeout(() => p.disconnect(), 4500);
+  }
+  /** duvarın ardından üç vuruş */
+  knocks(x: number, z: number) {
+    const p = this.panner(x, 1.2, z, 4); const t = this.now;
+    for (let i = 0; i < 3; i++) { this.tone(p, t + i * 0.42, 'sine', 120, 60, 0.12, 0.55); this.burst(p, t + i * 0.42, 0.06, 'lowpass', 600, 0.5); }
+    setTimeout(() => p.disconnect(), 2500);
+  }
+  /** geriye çalınmış gibi yükselen uğultu */
+  swell() {
+    const t = this.now; const c = this.ctx; const g = c.createGain(); g.connect(this.amb);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 3.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 3.5);
+    for (const f of [55, 58.3, 82.4, 110.5]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(150, t); lp.frequency.exponentialRampToValueAtTime(900, t + 3.3); o.connect(lp).connect(g); o.start(t); o.stop(t + 3.6); }
+    setTimeout(() => g.disconnect(), 4500);
   }
 
   /** Taklit fısıltısı: formant süpürmeli filtrelenmiş gürültü */
@@ -436,6 +502,13 @@ export class AudioEngine {
       lfo.connect(lg).connect(o.frequency); lfo.start();
       const og = c.createGain(); og.gain.value = 0.16; o.connect(og).connect(this.tensionFilter); o.start();
     }
+    // vuruşlu, nefes alır gibi derin katman
+    for (const f of [41.2, 43.65]) {
+      const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
+      const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
+      const lf = c.createOscillator(); lf.frequency.value = 0.06; const lfg = c.createGain(); lfg.gain.value = 90; lf.connect(lfg).connect(lp.frequency); lf.start();
+      const og = c.createGain(); og.gain.value = 0.35; o.connect(lp).connect(og).connect(this.tensionGain); o.start();
+    }
     const sub = c.createOscillator(); sub.frequency.value = 31; const sg = c.createGain(); sg.gain.value = 0.25; sub.connect(sg).connect(this.tensionGain); sub.start();
     // yüksek perdeli, cam gibi tını (çok kısık)
     const hi = c.createOscillator(); hi.frequency.value = 2793; const hg = c.createGain(); hg.gain.value = 0.004;
@@ -458,8 +531,16 @@ export class AudioEngine {
 
   private scheduleEvent() {
     const run = () => {
-      const kind = Math.floor(Math.random() * 9);
+      const kind = Math.floor(Math.random() * 13);
       const p = this.around();
+      if (kind >= 9) {
+        if (kind === 9) this.groan(p.x, p.z);
+        else if (kind === 10) { const q = this.around(5, 9); this.knocks(q.x, q.z); }
+        else if (kind === 11) this.swell();
+        else { const q = this.around(22, 40); this.distantScream(q.x, q.z); }
+        this.eventTimer = window.setTimeout(run, 6000 + Math.random() * 9000);
+        return;
+      }
       if (kind === 0) this.metalBang(p.x, p.z);
       else if (kind === 1) this.moan(p.x, p.z);
       else if (kind === 2) this.doorSlam(p.x, p.z);

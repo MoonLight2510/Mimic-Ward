@@ -307,6 +307,7 @@ export class Game {
       last.cam = { from: [sc.x, 0.45, sc.z - 0.3], to: [sc.x, EYE, sc.z], lookFrom: [sc.x, 3.0, sc.z - 0.9], lookTo: [sc.x, 1.55, sc.z + 2], fov: 72, roll: 0.25 };
       this.cine = new CinematicPlayer(shots);
     } else this.startPlayMessages();
+    this.renderer.compileAsync(this.scene, this.camera).catch(() => {});   // ilk karelerde takılma olmasın
     this.loop();
   }
 
@@ -773,6 +774,17 @@ export class Game {
     if (this.hudTimer <= 0) { this.hudTimer = 0.05; this.emitHud(null, 0); }
   }
   private splat = 0; private chestLight: THREE.PointLight | null = null;
+  /** sinematikler ışık havuzunun sonundan ödünç alır; ışık sayısı sabit kalır (donma olmaz) */
+  private reservedLights = 0;
+  private lightBank = {
+    take: (color: string, distance: number, decay: number): THREE.PointLight => {
+      const pool = this.lightPool;
+      if (this.reservedLights >= pool.length - 1) return new THREE.PointLight();   // sahneye eklenmez
+      const l = pool[pool.length - 1 - this.reservedLights++];
+      l.userData.c = null; l.color.set(color); l.distance = distance; l.decay = decay; l.intensity = 0;
+      return l;
+    },
+  };
 
   private update(dt: number, t: number) {
     // jumpscare bitmeden bitiş sinematiği başlamasın
@@ -782,6 +794,8 @@ export class Game {
       this.fx.set('uDown', 0); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
       if (document.pointerLockElement) document.exitPointerLock();
       this.cine = new CinematicPlayer(this.endingShots());
+      // yeni dekorun gölgelendiricilerini arka planda derle (siyah ekrandayken)
+      this.renderer.compileAsync(this.scene, this.camera).catch(() => {});
     }
     if (this.cine) { this.updateCinematic(dt, t); return; }
     if (this.endingDone) {
@@ -1340,13 +1354,15 @@ export class Game {
       if (emerOn) for (const e of this.level.emergency) cands.push({ x: e.x, z: e.z, d: Math.hypot(e.x - cp.x, e.z - cp.z) + 2, red: true });
       cands.sort((a, b) => a.d - b.d);
       this.lightPool.forEach((l, i) => {
+        if (i >= this.lightPool.length - this.reservedLights) return;
         const s = cands[i];
         if (s) { l.position.set(s.x, WALL_H - 0.35, s.z); l.userData.c = s; l.color.set(s.red || s.alarm ? '#ff2a18' : '#d8efe2'); } else l.userData.c = null;
       });
       const nearest = cands.find((c) => c.f);
       this.audio.setBuzz(nearest?.f ? Math.max(0, 1 - nearest.d / 6) * nearest.f.level : 0);
     }
-    for (const l of this.lightPool) {
+    for (let li = 0; li < this.lightPool.length - this.reservedLights; li++) {
+      const l = this.lightPool[li];
       const c = l.userData.c as { f?: { level: number }; red?: boolean; alarm?: boolean } | null;
       l.intensity = !c ? 0 : c.alarm ? (Math.sin(t * 12) > 0 ? 14 : 2) : c.red ? 6 * ePulse : c.f!.level * 11 * this.settings.brightness;
     }
@@ -1446,7 +1462,7 @@ export class Game {
       }
       return deathShots(e.variant, {
         scene: this.scene, camera: this.camera, monster: this.monster, audio: this.audio, fx: this.fx,
-        victims, myId: this.myId, fuelCenter: best, setSplat: (v) => { this.splat = v; },
+        victims, myId: this.myId, fuelCenter: best, setSplat: (v) => { this.splat = v; }, bank: this.lightBank,
       });
     }
     if (e.reason === 'wipe') {
@@ -1485,7 +1501,7 @@ export class Game {
               this.camera.position.set(mxw - best[0] * d + (Math.random() - 0.5) * 0.004, cy + 0.05, mzw - best[1] * d);
               this.camera.lookAt(mxw, cy, mzw);
               // yerde düşmüş fenerin titrek ışığı göğsü aydınlatır
-              if (!this.chestLight) { this.chestLight = new THREE.PointLight('#ffe6c0', 0, 4, 1.5); this.scene.add(this.chestLight); }
+              if (!this.chestLight) this.chestLight = this.lightBank.take('#ffe6c0', 4, 1.5);
               this.chestLight.position.set(mxw - best[0] * 0.5, cy - 0.5, mzw - best[1] * 0.5);
               this.chestLight.intensity = 5 + Math.random() * 1.5; this.camera.fov = 50; this.camera.updateProjectionMatrix();
               if (started) all.forEach((n, i) => setTimeout(() => this.audio.whisperName(n), 600 + i * 1300));

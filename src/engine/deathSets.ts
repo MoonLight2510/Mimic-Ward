@@ -37,7 +37,7 @@ export interface MorgueSet {
   lampScale: number;
 }
 
-export function buildMorgue(): MorgueSet {
+export function buildMorgue(bank?: LightBank): MorgueSet {
   const root = new THREE.Group(); root.position.copy(MORGUE);
   const w = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z).add(MORGUE);
   const wt = wallTexture(31), ft = floorTexture(32), mt = metalTexture(33, '#8a9091');
@@ -115,10 +115,12 @@ export function buildMorgue(): MorgueSet {
   sign.position.set(-1.19, 2.1, 6.5); sign.rotation.y = Math.PI / 2; root.add(sign);
   // floresanlar
   const lamps: { l: THREE.PointLight; m: THREE.MeshStandardMaterial; base: number; ph: number }[] = [];
-  for (const [x, z, b] of [[0, 13, 22], [0, 8, 26], [-2, 1, 40], [2, -3, 36], [0, -5, 18]] as const) {
+  // en önemli 3 lambada gerçek ışık var (ödünç), diğerleri yalnızca parlıyor
+  for (const [x, z, b, real] of [[0, 8, 30, 1], [-1, -0.5, 45, 1], [0.8, -4.6, 26, 1], [0, 13, 0, 0], [2, 2.5, 0, 0]] as const) {
     const m = new THREE.MeshStandardMaterial({ color: '#dfeee4', emissive: '#cfeadb', emissiveIntensity: 1.6 });
     box(1.2, 0.05, 0.18, m, x, H - 0.03, z);
-    const l = new THREE.PointLight('#cfe8dc', b, 12, 1.5); l.position.set(x, H - 0.25, z); root.add(l);
+    const l = real && bank ? bank.take('#cfe8dc', 13, 1.5) : new THREE.PointLight();
+    l.position.set(x, H - 0.25, z); if (real && bank) root.add(l);
     lamps.push({ l, m, base: b, ph: Math.random() * 10 });
   }
   return {
@@ -136,50 +138,150 @@ export function buildMorgue(): MorgueSet {
 // ---------------- parçacıklar ----------------
 interface P { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; max: number }
 
-/** alev: toplamsal parlak parçacıklar + titreyen ışık */
+/** Oyundaki hazır ışık havuzundan ışık ödünç verir (ışık sayısı değişirse tüm gölgelendiriciler yeniden derlenir → donma) */
+export interface LightBank { take(color: string, distance: number, decay: number): THREE.PointLight }
+
+let _flameTex: THREE.Texture | null = null, _smokeTex: THREE.Texture | null = null;
+/** alev dili: altı geniş, üstü sivri, içi gürültülü */
+function flameTex() {
+  if (_flameTex) return _flameTex;
+  const S = 128, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+  const id = g.createImageData(S, S);
+  const h = (x: number, y: number) => { const v = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return v - Math.floor(v); };
+  const vn = (x: number, y: number) => {
+    const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi; const sx = fx * fx * (3 - 2 * fx), sy = fy * fy * (3 - 2 * fy);
+    return (h(xi, yi) * (1 - sx) + h(xi + 1, yi) * sx) * (1 - sy) + (h(xi, yi + 1) * (1 - sx) + h(xi + 1, yi + 1) * sx) * sy;
+  };
+  for (let py = 0; py < S; py++) for (let px = 0; px < S; px++) {
+    const x = px / S * 2 - 1, y = 1 - py / S;          // y: 0 alt, 1 üst
+    const n = vn(px / 10, py / 7) * 0.6 + vn(px / 4, py / 3) * 0.4;
+    const w = 0.5 * Math.pow(Math.max(0, 1 - y), 0.75) * (0.75 + n * 0.4) + 0.02;
+    const edge = Math.max(0, 1 - Math.abs(x + (n - 0.5) * 0.25 * y) / w);
+    const v = Math.pow(edge, 1.4) * Math.min(1, y * 6) * (0.65 + n * 0.5);
+    const o = (py * S + px) * 4; const b = Math.min(255, v * 300);
+    id.data[o] = id.data[o + 1] = id.data[o + 2] = b; id.data[o + 3] = 255;
+  }
+  g.putImageData(id, 0, 0);
+  _flameTex = new THREE.CanvasTexture(c); return _flameTex;
+}
+function smokeTex() {
+  if (_smokeTex) return _smokeTex;
+  const S = 64, c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d')!;
+  for (let i = 0; i < 14; i++) {
+    const x = 16 + Math.random() * 32, y = 16 + Math.random() * 32, r = 8 + Math.random() * 14;
+    const gr = g.createRadialGradient(x, y, 0, x, y, r); gr.addColorStop(0, 'rgba(255,255,255,0.35)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, S, S);
+  }
+  _smokeTex = new THREE.CanvasTexture(c); return _smokeTex;
+}
+const FIRE_VS = `
+attribute float aSize; attribute float aLife; attribute float aSeed;
+uniform float uScale;
+varying float vLife; varying float vSeed;
+void main() {
+  vLife = aLife; vSeed = aSeed;
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  gl_PointSize = min(512.0, aSize * uScale / max(0.05, -mv.z));
+}`;
+const FIRE_FS = `
+uniform sampler2D uTex; uniform float uSmoke;
+varying float vLife; varying float vSeed;
+void main() {
+  vec2 uv = gl_PointCoord;
+  float a = (vSeed - 0.5) * (uSmoke > 0.5 ? 6.0 : 0.5);
+  uv -= 0.5; uv = mat2(cos(a), -sin(a), sin(a), cos(a)) * uv; uv += 0.5;
+  float m = texture2D(uTex, uv).r;
+  if (uSmoke > 0.5) {
+    float f = smoothstep(0.0, 0.25, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
+    gl_FragColor = vec4(vec3(0.05, 0.045, 0.04), m * f * 0.55);
+  } else {
+    vec3 c1 = vec3(1.0, 0.92, 0.65), c2 = vec3(1.0, 0.45, 0.08), c3 = vec3(0.55, 0.06, 0.01);
+    vec3 col = vLife < 0.3 ? mix(c1, c2, vLife / 0.3) : mix(c2, c3, (vLife - 0.3) / 0.7);
+    float f = smoothstep(0.0, 0.1, vLife) * (1.0 - smoothstep(0.5, 1.0, vLife));
+    gl_FragColor = vec4(col * 1.8, m * f);
+  }
+  if (gl_FragColor.a < 0.004) discard;
+}`;
+interface FP extends P { size: number; seed: number }
+class Particles {
+  points: THREE.Points; ps: FP[] = [];
+  private mat: THREE.ShaderMaterial;
+  constructor(scene: THREE.Scene, private N: number, smoke: boolean) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3));
+    for (const a of ['aSize', 'aLife', 'aSeed']) g.setAttribute(a, new THREE.BufferAttribute(new Float32Array(N), 1));
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { uTex: { value: smoke ? smokeTex() : flameTex() }, uScale: { value: 500 }, uSmoke: { value: smoke ? 1 : 0 } },
+      vertexShader: FIRE_VS, fragmentShader: FIRE_FS, transparent: true, depthWrite: false,
+      blending: smoke ? THREE.NormalBlending : THREE.AdditiveBlending,
+    });
+    this.points = new THREE.Points(g, this.mat); this.points.frustumCulled = false;
+    this.points.renderOrder = smoke ? 2 : 3;
+    const v = new THREE.Vector2();
+    this.points.onBeforeRender = (r, _s, cam) => {
+      const pc = cam as THREE.PerspectiveCamera;
+      this.mat.uniforms.uScale.value = r.getDrawingBufferSize(v).y * 0.5 / Math.tan(THREE.MathUtils.degToRad(pc.fov ?? 60) / 2);
+    };
+    scene.add(this.points);
+  }
+  write(sizeAt: (p: FP, k: number) => number) {
+    const g = this.points.geometry;
+    const pos = g.attributes.position as THREE.BufferAttribute, sz = g.attributes.aSize as THREE.BufferAttribute, lf = g.attributes.aLife as THREE.BufferAttribute, sd = g.attributes.aSeed as THREE.BufferAttribute;
+    let j = 0;
+    for (const p of this.ps) { const k = p.life / p.max; pos.setXYZ(j, p.x, p.y, p.z); sz.setX(j, sizeAt(p, k)); lf.setX(j, k); sd.setX(j, p.seed); j++; }
+    for (let i = j; i < this.N; i++) { pos.setXYZ(i, 0, -50, 0); sz.setX(i, 0); }
+    pos.needsUpdate = sz.needsUpdate = lf.needsUpdate = sd.needsUpdate = true;
+  }
+  dispose() { this.points.removeFromParent(); this.points.geometry.dispose(); this.mat.dispose(); }
+}
+
+/** alev: alev dilleri + közler + koyu duman + titreyen ışık */
 export class FireFX {
-  points: THREE.Points; light: THREE.PointLight;
-  private ps: P[] = []; private N = 520;
+  light: THREE.PointLight;
+  private flames: Particles; private smoke: Particles;
   emitters: { c: THREE.Vector3; r: number; rate: number }[] = [];
   intensity = 0;
-  private acc = 0;
-  constructor(scene: THREE.Scene, size = 0.3) {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(this.N * 3), 3));
-    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(this.N * 3), 3));
-    this.points = new THREE.Points(g, new THREE.PointsMaterial({ size, map: glow(), vertexColors: true, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
-    this.points.frustumCulled = false; scene.add(this.points);
-    this.light = new THREE.PointLight('#ff7a2a', 0, 14, 1.4); scene.add(this.light);
+  constructor(scene: THREE.Scene, private size = 0.3, bank?: LightBank) {
+    this.flames = new Particles(scene, 600, false);
+    this.smoke = new Particles(scene, 160, true);
+    this.light = bank ? bank.take('#ff7a2a', 14, 1.4) : new THREE.PointLight('#ff7a2a', 0, 14, 1.4);
   }
   update(dt: number, t: number) {
-    this.acc += dt * this.intensity;
+    const F = this.flames.ps, S = this.smoke.ps;
     for (const e of this.emitters) {
       let n = e.rate * dt * this.intensity;
-      while (n > 0 && this.ps.length < this.N) {
+      while (n > 0 && F.length < 600) {
         if (n < 1 && Math.random() > n) break;
         n--;
         const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * e.r;
-        this.ps.push({ x: e.c.x + Math.cos(a) * r, y: e.c.y + Math.random() * 0.1, z: e.c.z + Math.sin(a) * r, vx: (Math.random() - 0.5) * 0.3, vy: 0.9 + Math.random() * 1.4, vz: (Math.random() - 0.5) * 0.3, life: 0, max: 0.5 + Math.random() * 0.7 });
+        const ember = Math.random() < 0.06;
+        F.push({
+          x: e.c.x + Math.cos(a) * r, y: e.c.y + Math.random() * 0.06, z: e.c.z + Math.sin(a) * r,
+          vx: (Math.random() - 0.5) * (ember ? 0.8 : 0.25), vy: ember ? 1.6 + Math.random() * 1.5 : 0.7 + Math.random() * 0.9, vz: (Math.random() - 0.5) * (ember ? 0.8 : 0.25),
+          life: 0, max: ember ? 1.4 + Math.random() : 0.45 + Math.random() * 0.5, size: ember ? this.size * 0.07 : this.size * (0.7 + Math.random() * 0.6), seed: Math.random(),
+        });
+        if (Math.random() < 0.12 && S.length < 160) S.push({ x: e.c.x + (Math.random() - 0.5) * e.r, y: e.c.y + 0.5, z: e.c.z + (Math.random() - 0.5) * e.r, vx: (Math.random() - 0.5) * 0.2, vy: 0.5 + Math.random() * 0.4, vz: (Math.random() - 0.5) * 0.2, life: 0, max: 2 + Math.random() * 1.5, size: this.size * 1.6, seed: Math.random() });
       }
     }
-    const pos = this.points.geometry.attributes.position as THREE.BufferAttribute, col = this.points.geometry.attributes.color as THREE.BufferAttribute;
-    let cx = 0, cy = 0, cz = 0, j = 0;
-    for (let i = this.ps.length - 1; i >= 0; i--) { const p = this.ps[i]; p.life += dt; if (p.life > p.max) this.ps.splice(i, 1); }
-    for (const p of this.ps) {
-      p.vx += (Math.random() - 0.5) * dt * 3; p.vz += (Math.random() - 0.5) * dt * 3;
+    let cx = 0, cy = 0, cz = 0;
+    for (const L of [F, S]) for (let i = L.length - 1; i >= 0; i--) { const p = L[i]; p.life += dt; if (p.life > p.max) L.splice(i, 1); }
+    for (const p of F) {
+      // yukarı çekilen, yalpalayan diller
+      p.vx += (Math.random() - 0.5) * dt * 2.5 + Math.sin(t * 7 + p.seed * 20) * dt * 0.6; p.vz += (Math.random() - 0.5) * dt * 2.5;
+      p.vy += dt * 0.8;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
-      const k = p.life / p.max;
-      const f = k < 0.15 ? k / 0.15 : 1 - (k - 0.15) / 0.85;
-      pos.setXYZ(j, p.x, p.y, p.z);
-      col.setXYZ(j, f * 1.0, f * (0.75 - k * 0.55), f * Math.max(0, 0.35 - k) * 0.8);
-      cx += p.x; cy += p.y; cz += p.z; j++;
+      cx += p.x; cy += p.y; cz += p.z;
     }
-    for (let i = j; i < this.N; i++) { pos.setXYZ(i, 0, -50, 0); col.setXYZ(i, 0, 0, 0); }
-    pos.needsUpdate = true; col.needsUpdate = true;
-    if (j) this.light.position.set(cx / j, cy / j + 0.3, cz / j);
-    this.light.intensity = this.intensity * (14 + Math.sin(t * 23) * 4 + Math.random() * 5) * Math.min(1, j / 60);
+    for (const p of S) { p.x += p.vx * dt + Math.sin(t + p.seed * 9) * dt * 0.1; p.y += p.vy * dt; p.z += p.vz * dt; }
+    this.flames.write((p, k) => (p.size < this.size * 0.1 ? p.size : p.size * (0.55 + Math.sin(Math.min(1, k * 1.4) * Math.PI) * 0.6)));
+    this.smoke.write((p, k) => p.size * (0.6 + k * 1.6));
+    const j = F.length;
+    if (j) this.light.position.set(cx / j, cy / j + 0.2, cz / j);
+    const fl = 0.75 + Math.sin(t * 17) * 0.12 + Math.sin(t * 31 + 1) * 0.08 + Math.random() * 0.12;
+    this.light.intensity = this.intensity * 18 * fl * Math.min(1, j / 60);
   }
-  dispose() { this.points.removeFromParent(); this.light.removeFromParent(); this.points.geometry.dispose(); }
+  dispose() { this.flames.dispose(); this.smoke.dispose(); this.light.intensity = 0; }
 }
 
 /** kan / benzin: yerçekimli damlalar, yere düşünce leke */
@@ -254,12 +356,12 @@ export function buildJerrycan(): THREE.Group {
   return g;
 }
 /** yanan kibrit */
-export function buildMatch(): { group: THREE.Group; light: THREE.PointLight; flame: THREE.Sprite } {
+export function buildMatch(bank?: LightBank): { group: THREE.Group; light: THREE.PointLight; flame: THREE.Sprite } {
   const g = new THREE.Group();
   const st = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.07, 0.006), new THREE.MeshStandardMaterial({ color: '#c9a66b' })); g.add(st);
   const flame = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow(), color: '#ffb050', blending: THREE.AdditiveBlending, depthWrite: false }));
   flame.position.y = 0.05; flame.scale.set(0.05, 0.08, 1); g.add(flame);
-  const light = new THREE.PointLight('#ff9a40', 2.5, 4, 1.5); light.position.y = 0.06; g.add(light);
+  const light = bank ? bank.take('#ff9a40', 4, 1.5) : new THREE.PointLight(); light.intensity = 0; light.position.set(0, 0.06, 0); g.add(light);
   return { group: g, light, flame };
 }
 /** oyuncuları birbirine bağlayan ip halkası */

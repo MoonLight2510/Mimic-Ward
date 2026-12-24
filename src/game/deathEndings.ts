@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import type { AudioEngine } from '../audio/AudioEngine';
 import { buildCharacter, type MonsterModel, type MonsterPose, type PlayerModel } from '../engine/models';
 import type { PostFX } from '../engine/postfx';
-import { DropFX, FireFX, MORGUE, buildJerrycan, buildMatch, buildMorgue, buildSaw, ropeRing } from '../engine/deathSets';
+import { DropFX, FireFX, MORGUE, buildJerrycan, buildMatch, buildMorgue, buildSaw, ropeRing, type LightBank } from '../engine/deathSets';
 import type { Shot } from './cinematic';
 
 export interface DeathCtx {
@@ -12,6 +12,7 @@ export interface DeathCtx {
   myId: string;
   fuelCenter: THREE.Vector3;                                // kazan dairesinde boş bir nokta
   setSplat(v: number): void;
+  bank: LightBank;
 }
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
@@ -19,6 +20,7 @@ const M = (x: number, y: number, z: number) => V(x, y, z).add(MORGUE);
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const ease = (k: number) => k * k * (3 - 2 * k);
 const _v = new THREE.Vector3();
+const CHAR = new THREE.Color('#120a06');
 
 /** kamera yerleştir (titreme + yalpa) */
 function cam(c: THREE.PerspectiveCamera, pos: THREE.Vector3, look: THREE.Vector3, fov = 60, shake = 0, roll = 0) {
@@ -54,12 +56,16 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
   const black = (v: number) => fx.set('uBlack', v);
   const flash = (r: number, g: number, b: number, v: number) => { fx.flashColor(r, g, b); fx.set('uFlash', v); };
   let set: ReturnType<typeof buildMorgue> | null = null;
-  const morgue = () => (set ??= (() => { const s = buildMorgue(); scene.add(s.root); return s; })());
-  let fire: FireFX | null = null; const getFire = () => (fire ??= new FireFX(scene));
-  let fireS: FireFX | null = null; const getFireS = () => (fireS ??= new FireFX(scene, 0.15));
+  const morgue = () => (set ??= (() => { const s = buildMorgue(c.bank); scene.add(s.root); return s; })());
+  let fire: FireFX | null = null; const getFire = () => (fire ??= new FireFX(scene, 0.42, c.bank));
+  let fireS: FireFX | null = null; const getFireS = () => (fireS ??= new FireFX(scene, 0.2, c.bank));
   let blood: DropFX | null = null; const getBlood = () => (blood ??= new DropFX(scene, '#4a0405', 0.05, true));
   let fuel: DropFX | null = null; const getFuel = () => (fuel ??= new DropFX(scene, '#a89048', 0.03, true, 0.7));
   const tick = (dt: number, t: number) => { set?.update(t); fire?.update(dt, t); fireS?.update(dt, t); blood?.update(dt); fuel?.update(dt); };
+  // dekor ve alevleri en başta (kararmış ekranda) kur, sonra derlensin
+  if (variant === 'morgue') { getFireS(); getFire(); }   // önce alev ışıkları (telefonda havuz küçük)
+  if (variant !== 'fuel') morgue();
+  if (variant === 'morgue') { getFire(); getFireS(); } else if (variant === 'fuel') getFire();
   const titleShot = (title: string, sub?: string): Shot => ({ dur: 4.2, black: true, title, sub: sub ?? 'Gece yeniden başlıyor...', sfx: ['boom', 'droneOff'], act: (_k, dt, t) => { tick(dt, t); flash(0, 0, 0, 0); c.setSplat(0); } });
 
   // ==================================================================
@@ -102,7 +108,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
         act: (k, dt, t, started) => {
           tick(dt, t);
           const s = morgue();
-          if (started) { a.fire(5, 0.25); a.muffledScream(1.05, 1.4, 0.3); s.tray.position.set(0, 0.8, -4.9); s.ovenDoor.position.y = 2.05; }
+          if (started) { a.fire(5, 0.25); a.humanScream({ female: me.char === 0, dur: 1.5, vol: 0.35 }); s.tray.position.set(0, 0.8, -4.9); s.ovenDoor.position.y = 2.05; }
           const f = getFire(); f.emitters = [-6.8, -7.3, -7.8, -8.3].flatMap((zz) => [M(-0.4, 0.8, zz), M(0.4, 0.8, zz)]).map((p) => ({ c: p, r: 0.05, rate: 10 })); f.intensity = 0.25;
           doll.group.visible = true; supine(doll, M(0, 0.82, -4.9), 0);
           doll.update(dt, Math.sin(t * 2) > 0.2, false, false, true, 0);
@@ -116,7 +122,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
         act: (k, dt, t, started) => {
           tick(dt, t);
           const s = morgue();
-          if (started) { a.muffledScream(1.1, 2.2, 0.4); a.clang(); }
+          if (started) { a.humanScream({ female: me.char === 0, dur: 2.4, vol: 0.5, agony: true }); a.clang(); }
           const tz = lerp(-4.9, -7.0, ease(k));
           s.tray.position.z = tz; doll.group.visible = false; s.lampScale = 1 - ease(k) * 0.85;
           getFire().intensity = 0.3 + k * 0.3;
@@ -144,7 +150,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
         act: (k, dt, t, started) => {
           tick(dt, t);
           if (started) { a.whoosh(); a.fire(5.5, 1); }
-          screamT -= dt; if (screamT <= 0 && k < 0.75) { screamT = 0.9 + Math.random() * 0.5; a.muffledScream(1 + Math.random() * 0.25, 1.2, 0.45); }
+          screamT -= dt; if (screamT <= 0 && k < 0.75) { screamT = 0.8 + Math.random() * 0.5; a.humanScream({ female: me.char === 0, dur: 1.3 + Math.random() * 0.6, vol: 0.6, agony: true, pitch: 1 + Math.random() * 0.15 }); }
           monster.group.visible = false;
           const f = getFireS(); morgue().lampScale = 0;
           f.emitters = [-6.3, -6.55, -6.8, -7.05, -7.3].flatMap((zz) => [M(-0.42, 0.8, zz), M(0.42, 0.8, zz), M(0, 0.8, zz)]).map((p) => ({ c: p, r: 0.06 + k * 0.1, rate: 90 }));
@@ -188,7 +194,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
           mon(monster, t, dt, MORGUE.x + mx, MORGUE.z + 1.75, Math.PI / 2, 1.1, true, false, { name: 'saw', k: 0.2 });
           holdSaw(0.3, t, dt); struggle(dt, t);
           cam(camera, M(lerp(0.4, 1.4, k), 2.5, 4.3), M(-0.5, 0.8, 0), 58, 0.05);
-          screamT -= dt; if (screamT <= 0) { screamT = 1.6; a.muffledScream(0.9 + Math.random() * 0.4, 1, 0.2); }
+          screamT -= dt; if (screamT <= 0) { screamT = 1.6; const v = order[Math.floor(Math.random() * order.length)]; a.humanScream({ female: v.char === 0, dur: 1.1, vol: 0.25 }); }
         },
       },
       { // bakış açın: yanındaki masada testereyi kaldırıyor
@@ -213,7 +219,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
           holdSaw(1, t, dt); struggle(dt, t, k > 0.2 ? [vi, myI] : [myI]);
           if (k > 0.22 && k < 0.85) {
             getBlood().spray(V(v.x + (Math.random() - 0.5) * 0.2, v.y + 0.25, v.z + 0.2), V((Math.random() - 0.5) * 0.6, 1.2, 0.5), 9, 3.2, 0.9);
-            if (k - dt / 3.2 <= 0.22) { a.splatter(); a.muffledScream(1.15, 2.2, 0.5); }
+            if (k - dt / 3.2 <= 0.22) { a.splatter(); a.humanScream({ female: victim.char === 0, dur: 2.6, vol: 0.75, agony: true }); }
           }
           cam(camera, V(v.x - 1.5, 1.25, v.z - 0.6), V(v.x, 1.1, v.z + 0.25), 50, k > 0.22 ? 1.4 : 0.2);
           c.setSplat(k > 0.25 ? Math.min(0.6, (k - 0.25) * 2) : 0);
@@ -267,7 +273,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
   const ropes = [0.95, 1.25, 0.6].map((h) => { const r = ropeRing(0.32 + 0.22); r.position.set(C.x, h, C.z); scene.add(r); return r; });
   void ropes;
   const can = buildJerrycan(); scene.add(can); can.visible = false;
-  const mt = buildMatch(); scene.add(mt.group); mt.group.visible = false;
+  const mt = buildMatch(c.bank); scene.add(mt.group); mt.group.visible = false;
   const spout = new THREE.Vector3();
   let screamT = 0;
   const struggle = (dt: number, t: number, hard = false) => dolls.forEach((d, i) => {
@@ -288,7 +294,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
         mon(monster, t, dt, mx, mz, yawTo(mx, mz, C.x, C.z), 0.8, false, false, { name: 'pour', k: 0 });
         can.visible = true; handPos(monster, can.position); can.position.y -= 0.18; can.rotation.set(0, monster.group.rotation.y, 0);
         cam(camera, V(C.x + 3.2, 2.3, C.z + 2.6), V(C.x, 1.0, C.z), 55, 0.05);
-        screamT -= dt; if (screamT <= 0) { screamT = 2; a.muffledScream(0.9 + Math.random() * 0.3, 0.9, 0.18); }
+        screamT -= dt; if (screamT <= 0) { screamT = 2; const v = c.victims[Math.floor(Math.random() * c.victims.length)]; a.humanScream({ female: v.char === 0, dur: 1, vol: 0.22 }); }
       },
     },
     { // benzini üstünüze döker, etrafınızda dolaşır
@@ -336,7 +342,7 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
       act: (k, dt, t, started) => {
         tick(dt, t); struggle(dt, t, true);
         if (started) { a.whoosh(); a.fire(5.8, 1); mt.group.visible = false; }
-        screamT -= dt; if (screamT <= 0 && k < 0.8) { screamT = 0.6 + Math.random() * 0.5; a.muffledScream(0.85 + Math.random() * 0.45, 1.3, 0.4); }
+        screamT -= dt; if (screamT <= 0 && k < 0.8) { screamT = 0.45 + Math.random() * 0.4; const v = c.victims[Math.floor(Math.random() * c.victims.length)]; a.humanScream({ female: v.char === 0, dur: 1.2 + Math.random() * 0.8, vol: 0.55, agony: true, pitch: 0.95 + Math.random() * 0.2 }); }
         const f = getFire();
         const spread = Math.min(1, k * 3);
         f.emitters = [
@@ -344,6 +350,15 @@ export function deathShots(variant: 'morgue' | 'saw' | 'fuel', c: DeathCtx): Sho
           ...dolls.map((d) => ({ c: d.group.position.clone().add(V(0, 0.6 + spread * 0.9, 0)), r: 0.18, rate: 60 * spread })),
         ];
         f.intensity = Math.min(1.5, k * 6);
+        // bedenler kararır, alevle parlar
+        const burn = Math.min(1, k * 1.6);
+        dolls.forEach((d) => d.group.traverse((o) => {
+          const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+          if (!m || !(m as THREE.MeshStandardMaterial).isMeshStandardMaterial) return;
+          if (!m.userData.c0) m.userData.c0 = m.color.clone();
+          m.color.copy(m.userData.c0).lerp(CHAR, burn * 0.92);
+          m.emissive.setRGB(0.5, 0.12, 0.02).multiplyScalar(burn * (0.15 + Math.random() * 0.25));
+        }));
         const mx = C.x + 2.6, mz = C.z + 1.4;
         mon(monster, t, dt, mx, mz, yawTo(mx, mz, C.x, C.z), 0, true, true);
         cam(camera, V(C.x - lerp(1.6, 3.4, k), lerp(1.3, 2.0, k), C.z - lerp(1.2, 2.5, k)), V(C.x, 1.1, C.z), 58, 0.8 * (1 - k * 0.5));

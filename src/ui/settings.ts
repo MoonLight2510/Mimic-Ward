@@ -3,7 +3,7 @@ import type { Settings } from '../game/Game';
 const KEY = 'mw-settings-v3';
 export const DEFAULT_SETTINGS: Settings = {
   sens: 1, touchSens: 1, invertY: false, vibration: true,
-  volume: 0.8, musicVol: 0.8, sfxVol: 1,
+  volume: 0.8, musicVol: 0.55, sfxVol: 1, voiceMode: 'open',
   mic: false, shadows: true, quality: 1.5, brightness: 1, fov: 72, headBob: true,
   name: '', char: 0, guide: true, tutorial: true, intro: true,
 };

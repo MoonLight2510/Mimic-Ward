@@ -15,29 +15,34 @@ export class AudioEngine {
   private crankGain!: GainNode;
   private started = false;
 
+  /** telefon: daha büyük ses tamponu (kesilme olmaz), ucuz yönlendirme, kısa yankı, tiz süzgeci */
+  private mobile = typeof window !== 'undefined' && (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window);
   constructor() {
-    this.ctx = new AudioContext();
+    this.ctx = new AudioContext(this.mobile ? { latencyHint: 'playback' } : {});
     this.master = this.ctx.createGain();
-    this.master.connect(this.ctx.destination);
+    // tiz ve sert sesleri yumuşat (telefon hoparlöründe cızırtı yapıyordu)
+    const tame = this.ctx.createBiquadFilter(); tame.type = 'lowpass'; tame.frequency.value = this.mobile ? 6500 : 11000; tame.Q.value = 0.5;
+    const limit = this.ctx.createDynamicsCompressor(); limit.threshold.value = -3; limit.knee.value = 0; limit.ratio.value = 20; limit.attack.value = 0.002; limit.release.value = 0.1;
+    this.master.connect(tame).connect(limit).connect(this.ctx.destination);
     // hafif kompresör: çığlık patlamasın
     const comp = this.ctx.createDynamicsCompressor();
     comp.threshold.value = -10; comp.ratio.value = 4;
     this.sfx = this.ctx.createGain(); this.amb = this.ctx.createGain();
     this.sfx.connect(comp); this.amb.connect(comp); comp.connect(this.master);
-    const verb = this.ctx.createConvolver(); verb.buffer = this.makeImpulse(2.4);
-    const wet = this.ctx.createGain(); wet.gain.value = 0.32;
+    const verb = this.ctx.createConvolver(); verb.buffer = this.makeImpulse(this.mobile ? 1.1 : 2.4, this.mobile ? 1 : 2);
+    const wet = this.ctx.createGain(); wet.gain.value = this.mobile ? 0.22 : 0.3;
     const pre = this.ctx.createBiquadFilter(); pre.type = 'lowpass'; pre.frequency.value = 4500;
     this.sfx.connect(pre).connect(verb).connect(wet).connect(comp);
-    const ambWet = this.ctx.createGain(); ambWet.gain.value = 0.15; this.amb.connect(ambWet).connect(verb);
+    const ambWet = this.ctx.createGain(); ambWet.gain.value = 0.06; this.amb.connect(ambWet).connect(verb);
     this.white = this.makeNoise(false);
     this.brown = this.makeNoise(true);
   }
 
   /** beton koridor yankısı: sönümlenen gürültü, erken yansımalar */
-  private makeImpulse(sec: number) {
+  private makeImpulse(sec: number, chans = 2) {
     const sr = this.ctx.sampleRate, len = Math.floor(sr * sec);
-    const b = this.ctx.createBuffer(2, len, sr);
-    for (let ch = 0; ch < 2; ch++) {
+    const b = this.ctx.createBuffer(chans, len, sr);
+    for (let ch = 0; ch < chans; ch++) {
       const d = b.getChannelData(ch);
       let lp = 0;
       for (let i = 0; i < len; i++) {
@@ -77,7 +82,7 @@ export class AudioEngine {
 
   panner(x: number, y: number, z: number, ref = 2) {
     const p = this.ctx.createPanner();
-    p.panningModel = 'HRTF'; p.distanceModel = 'inverse';
+    p.panningModel = this.mobile ? 'equalpower' : 'HRTF'; p.distanceModel = 'inverse';
     p.refDistance = ref; p.rolloffFactor = 1.3; p.maxDistance = 80;
     p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z;
     p.connect(this.sfx);
@@ -103,9 +108,9 @@ export class AudioEngine {
     const c = this.ctx;
     // uğultu
     const hum = this.noiseSrc(true); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 140;
-    const hg = c.createGain(); hg.gain.value = 0.35; hum.connect(lp).connect(hg).connect(this.amb); hum.start();
+    const hg = c.createGain(); hg.gain.value = 0.18; hum.connect(lp).connect(hg).connect(this.amb); hum.start();
     for (const f of [50, 100, 150]) {
-      const o = c.createOscillator(); o.frequency.value = f; const g = c.createGain(); g.gain.value = f === 50 ? 0.03 : 0.012;
+      const o = c.createOscillator(); o.frequency.value = f; const g = c.createGain(); g.gain.value = f === 50 ? 0.015 : 0.006;
       o.connect(g).connect(this.amb); o.start();
     }
     // rüzgâr
@@ -516,7 +521,7 @@ export class AudioEngine {
     if (this.tensionGain) return;
     this.ensureMuffle();
     const c = this.ctx;
-    this.tensionGain = c.createGain(); this.tensionGain.gain.value = 0.05;
+    this.tensionGain = c.createGain(); this.tensionGain.gain.value = 0.03;
     this.tensionFilter = c.createBiquadFilter(); this.tensionFilter.type = 'lowpass'; this.tensionFilter.frequency.value = 380; this.tensionFilter.Q.value = 4;
     this.tensionFilter.connect(this.tensionGain).connect(this.amb);
     // disonant küme: küçük ikili + triton, yavaşça kayan
@@ -531,7 +536,7 @@ export class AudioEngine {
       const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f;
       const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 160;
       const lf = c.createOscillator(); lf.frequency.value = 0.06; const lfg = c.createGain(); lfg.gain.value = 90; lf.connect(lfg).connect(lp.frequency); lf.start();
-      const og = c.createGain(); og.gain.value = 0.35; o.connect(lp).connect(og).connect(this.tensionGain); o.start();
+      const og = c.createGain(); og.gain.value = 0.2; o.connect(lp).connect(og).connect(this.tensionGain); o.start();
     }
     const sub = c.createOscillator(); sub.frequency.value = 31; const sg = c.createGain(); sg.gain.value = 0.25; sub.connect(sg).connect(this.tensionGain); sub.start();
     // yüksek perdeli, cam gibi tını (çok kısık)
@@ -544,7 +549,7 @@ export class AudioEngine {
   setTension(v: number) {
     if (!this.tensionGain || !this.tensionFilter) return;
     const t = this.now;
-    this.tensionGain.gain.setTargetAtTime(0.05 + v * 0.3, t, 0.6);
+    this.tensionGain.gain.setTargetAtTime(0.03 + v * 0.2, t, 0.6);
     this.tensionFilter.frequency.setTargetAtTime(300 + v * 1400, t, 0.6);
   }
 
@@ -562,7 +567,7 @@ export class AudioEngine {
         else if (kind === 10) { const q = this.around(5, 9); this.knocks(q.x, q.z); }
         else if (kind === 11) this.swell();
         else { const q = this.around(22, 40); this.distantScream(q.x, q.z); }
-        this.eventTimer = window.setTimeout(run, 6000 + Math.random() * 9000);
+        this.eventTimer = window.setTimeout(run, 9000 + Math.random() * 12000);
         return;
       }
       if (kind === 0) this.metalBang(p.x, p.z);
@@ -574,7 +579,7 @@ export class AudioEngine {
       else if (kind === 6) this.lullaby(p.x, p.z);
       else if (kind === 7) this.wallBreath();
       else this.glass(p.x, p.z);
-      this.eventTimer = window.setTimeout(run, 6000 + Math.random() * 10000);
+      this.eventTimer = window.setTimeout(run, 9000 + Math.random() * 12000);
     };
     this.eventTimer = window.setTimeout(run, 5000);
   }

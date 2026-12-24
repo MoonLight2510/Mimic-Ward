@@ -288,7 +288,8 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
       {paused && (
         <div className="center-overlay pause" onClick={showSet ? undefined : onResume}>
           {showSet ? (
-            <div className="pause-set" onClick={(e) => e.stopPropagation()}>
+            <div className="pause-set" onClick={(e) => e.stopPropagation()} onPointerDown={(e) => e.stopPropagation()}>
+              <button className="panel-x" onClick={() => setShowSet(false)} aria-label="Kapat">✕</button>
               <h3>AYARLAR</h3>
               <SettingsPanel settings={settings} onChange={onSettings} inGame />
               <div className="menu-buttons"><button onClick={() => setShowSet(false)}>GERİ</button></div>

@@ -1753,6 +1753,7 @@ export class Game {
   /** Oyun sırasında ayarları anında uygula */
   applySettings(s: Settings) {
     this.settings = s; this.buildKeymap();
+    this.voice?.setMode(s.voiceMode ?? 'open');
     this.audio.setVolume(s.volume);
     this.audio.setMix(s.musicVol ?? 0.8, s.sfxVol ?? 1);
     this.renderer.toneMappingExposure = 1.2 * s.brightness;

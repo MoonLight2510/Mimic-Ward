@@ -141,7 +141,7 @@ export class Voice {
   async enable(mode: 'open' | 'ptt' = 'open') {
     this.mode = mode;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    this.ctx = new AudioContext();
+    this.ctx ??= new AudioContext({ latencyHint: 'playback' });
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.myAn = this.ctx.createAnalyser(); this.myAn.fftSize = 512; src.connect(this.myAn);
     this.apply();
@@ -188,7 +188,7 @@ export class Voice {
   }
   private attach(c: MediaConnection) {
     c.on('stream', (s) => {
-      if (!this.ctx) this.ctx = new AudioContext();
+      if (!this.ctx) this.ctx = new AudioContext({ latencyHint: 'playback' });
       const old = this.peers.get(c.peer); if (old) { old.a.pause(); old.g.disconnect(); }
       // Chrome: uzak WebRTC sesinin akması için sessiz bir <audio> öğesine bağlı olmalı
       const a = new Audio(); a.muted = true; a.srcObject = s; a.play().catch(() => {});

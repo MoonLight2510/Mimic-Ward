@@ -90,6 +90,13 @@ export function SettingsPanel({ settings, onChange, inGame }: Props) {
               if (on) { try { const st = await navigator.mediaDevices.getUserMedia({ audio: true }); st.getTracks().forEach((t) => t.stop()); } catch { alert('Mikrofon izni reddedildi.'); return; } }
               set('mic', on);
             }} />
+            <div className="sp-row">
+              <span className="sp-label">Konuşma modu<small>{(settings.voiceMode ?? 'open') === 'open' ? 'Konuştuğunda otomatik iletilir' : 'Telsiz tuşuna basılı tutarken iletilir'}</small></span>
+              <div className="sp-seg">
+                <button className={(settings.voiceMode ?? 'open') === 'open' ? 'on' : ''} onClick={() => set('voiceMode', 'open')}>Otomatik</button>
+                <button className={settings.voiceMode === 'ptt' ? 'on' : ''} onClick={() => set('voiceMode', 'ptt')}>Bas-konuş</button>
+              </div>
+            </div>
           </>
         )}
         {tab === 'controls' && (

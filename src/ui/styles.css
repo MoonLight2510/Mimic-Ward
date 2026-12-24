@@ -713,3 +713,26 @@ html, body { overscroll-behavior: none; }
   .lb-logo { top: calc(var(--st) + 8px); } .lb-title { font-size: 30px; } .lb-sub { margin-top: 4px; font-size: 12px; }
   .lb-top { top: calc(var(--st) + 8px); } .lb-count, .lb-invite { padding: 6px 12px; font-size: 13px; }
 }
+
+/* ---- mobil düzeltmeleri (v0.12.1) ---- */
+.panel-x { position: absolute; right: 10px; top: 10px; width: 42px; height: 42px; border-radius: 50%; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.2); color: #eee; font-size: 18px; cursor: pointer; z-index: 5; }
+.pause-set { position: relative; max-height: 92vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.m-panel .close, .lb-panel .close { width: 42px; height: 42px; right: 8px; top: 8px; border-radius: 50%; background: rgba(255,255,255,0.08) !important; border: 1px solid rgba(255,255,255,0.18) !important; color: #eee !important; font-size: 18px; z-index: 6; }
+.lb-backdrop { position: absolute; inset: 0; background: rgba(0,0,0,0.55); z-index: 4; }
+.lb-panel { -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.fs-restore { position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,0.6); }
+.fs-restore button { padding: 16px 26px; border-radius: 12px; background: #8e1512; border: 1px solid #ff4a3a; color: #fff; font: 700 17px var(--ui); }
+/* lobi telefonda: sohbet sol altta küçük, oda bilgisi sağda kaydırılabilir; üst üste binmez */
+@media (max-width: 900px), (max-height: 520px) {
+  .lb-chat { left: calc(var(--sl) + 8px); bottom: calc(var(--sb) + 6px); width: min(300px, 34vw); }
+  .lb-log { height: 64px; font-size: 12px; line-height: 1.4; padding: 6px 8px; }
+  .lb-in { margin-top: 4px; } .lb-in input { padding: 7px 9px; font-size: 13px; } .lb-in span, .lb-in button { width: 34px; }
+  .lb-info { top: calc(var(--st) + 48px); bottom: calc(var(--sb) + 70px); max-height: none; width: 220px; }
+  .lb-info h4 { font-size: 14px; margin-bottom: 6px; } .lb-shot { display: none; }
+  .lb-row small { font-size: 10px; } .lb-row b { font-size: 13px; } .lb-row em { display: none; }
+  .lb-play { bottom: calc(var(--sb) + 6px); } .lb-play small { display: none; }
+  .lb-go { font-size: 28px; padding: 4px 22px 2px; }
+  .lb-nav { right: auto; left: calc(var(--sl) + 8px); bottom: auto; top: calc(var(--st) + 66px); flex-direction: column; width: auto; }
+  .lb-nav button { padding: 7px 10px; font-size: 12px; }
+  .lb-panel { top: 50%; max-height: 92vh; padding: 16px 18px; }
+}

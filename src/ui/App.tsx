@@ -8,6 +8,7 @@ import { Menu } from './Menu';
 import { Lobby } from './Lobby';
 import { GameView } from './GameView';
 import { Splash } from './Splash';
+import { FsRestore } from './FsRestore';
 
 export type Role = 'host' | 'client' | 'solo';
 export interface Session {
@@ -24,7 +25,9 @@ export interface Session {
 
 const botName = (char: number) => `${charOf(char).name} (BOT)`;
 
-export default function App() {
+export default function App() { return <><AppInner /><FsRestore /></>; }
+
+function AppInner() {
   const [settings, setSettingsState] = useState<Settings>(() => {
     const s = loadSettings();
     return s;
@@ -50,7 +53,7 @@ export default function App() {
   }, [screen]);
   sessRef.current = session;
 
-  const setSettings = (s: Settings) => { setSettingsState(s); saveSettings(s); };
+  const setSettings = (s: Settings) => { setSettingsState(s); saveSettings(s); sessRef.current?.voice?.setMode(s.voiceMode ?? 'open'); };
   const update = (patch: Partial<Session>) => setSession((s) => (s ? { ...s, ...patch } : s));
 
   /** sesli konuşma: her zaman dinleyici olarak kur; mikrofon izin verilirse konuşan */

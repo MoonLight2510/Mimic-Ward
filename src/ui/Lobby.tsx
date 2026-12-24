@@ -177,6 +177,7 @@ export function Lobby(p: Props) {
       </div>
 
       {/* paneller */}
+      {panel && <div className="lb-backdrop" onClick={() => setPanel('')} />}
       {panel === 'chars' && (
         <div className="lb-panel wide">
           <button className="close" onClick={() => setPanel('')}>✕</button>

@@ -109,7 +109,7 @@ export function TouchControls({ game, s, onPause, onIosTip }: Props) {
       <div className="tb-top">
         <button className="tb mini" onPointerDown={(e) => { e.stopPropagation(); if (toggleFullscreen() === 'ios') onIosTip(); }}><Icon d={ICONS.full} /></button>
         <button className="tb mini" onPointerDown={(e) => { e.stopPropagation(); game?.press('journal'); setTimeout(() => game?.release('journal'), 60); }}><Icon d={ICONS.book} /></button>
-        {s.voice && <TB game={game} a="talk" icon={ICONS.radio} label="" cls="mini" hold />}
+        {s.voice && s.voiceMode === 'ptt' && <TB game={game} a="talk" icon={ICONS.radio} label="" cls="mini" hold />}
         <button className="tb mini" onPointerDown={(e) => { e.preventDefault(); e.stopPropagation(); onPause(); }}><Icon d={ICONS.pause} /></button>
       </div>
 

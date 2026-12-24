@@ -194,7 +194,13 @@ export function buildSkinnedMonster(): MM | null {
   model.traverse((o) => { if (o.name.startsWith('@')) att.push(o); });
   for (const o of att) B.get(o.name.slice(1).split('#')[0])?.attach(o);
   model.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.frustumCulled = false; });
-  const halves = [model.getObjectByName('half0')!, model.getObjectByName('half1')!];
+  // yeni kafa: üst kafatası + aşağı açılan çene; eski model: dikey açılan iki yarım
+  const jaw = model.getObjectByName('jaw');
+  const halves = jaw ? [model.getObjectByName('skull')!, jaw] : [model.getObjectByName('half0')!, model.getObjectByName('half1')!];
+  const setOpen = (open: number) => {
+    if (jaw) { jaw.rotation.x = -open * 0.5; return; }
+    halves[0].rotation.y = -open; halves[1].rotation.y = open;
+  };
   const face = att.find((o) => o.name.endsWith('#face'))!;
   // kafanın gövdeye göre dik duruşu (bağlama pozunda)
   const headRest = body.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(B.get('Bip01_Head')!.getWorldQuaternion(new THREE.Quaternion()));
@@ -237,9 +243,12 @@ export function buildSkinnedMonster(): MM | null {
   if (halves[0] && halves[1]) {
     const cyl = new THREE.CylinderGeometry(1, 1, 1, 5, 1, true); cyl.translate(0, 0.5, 0); cyl.rotateX(Math.PI / 2);
     for (let i = 0; i < 7; i++) {
+      // yeni modelde bağlantı noktaları dosyada (ağız içi üst/alt)
+      const ea = halves[0].getObjectByName(`sa${i}`), eb = halves[1].getObjectByName(`sb${i}`);
+      if (jaw && !(ea && eb)) continue;
       const y = -0.08 + i * 0.022 + Math.random() * 0.01, z = -0.13 - Math.random() * 0.06;
-      const a = new THREE.Object3D(); a.position.set(0.004, y, z); halves[0].add(a);
-      const b = new THREE.Object3D(); b.position.set(-0.004, y + (Math.random() - 0.5) * 0.03, z + (Math.random() - 0.5) * 0.02); halves[1].add(b);
+      const a = ea ?? new THREE.Object3D(); if (!ea) { a.position.set(0.004, y, z); halves[0].add(a); }
+      const b = eb ?? new THREE.Object3D(); if (!eb) { b.position.set(-0.004, y + (Math.random() - 0.5) * 0.03, z + (Math.random() - 0.5) * 0.02); halves[1].add(b); }
       const r = 0.0012 + Math.random() * 0.002;
       const m = [0, 1].map(() => { const mm = new THREE.Mesh(cyl, strandMat); mm.scale.set(r, r, 1); mm.frustumCulled = false; mm.visible = false; g.add(mm); return mm; });
       strands.push({ a, b, m });
@@ -279,7 +288,7 @@ export function buildSkinnedMonster(): MM | null {
         aim(bone('L_Forearm'), D(-0.6, -1, 0.5)); aim(bone('R_Forearm'), D(0.9, -0.3, 0.2));
         const tw = Math.random() < 0.25 ? Math.sin(t * 40) * 0.4 : 0;
         aim(bone('Neck'), D(0.5 + tw, 1, 0.2));
-        halves[0].rotation.y = -0.35; halves[1].rotation.y = 0.35; updStrands(0.35);
+        setOpen(0.35); updStrands(0.35);
         return;
       }
       // kambur, öne eğik gövde
@@ -333,7 +342,7 @@ export function buildSkinnedMonster(): MM | null {
         }
       }
       const open = scare ? 0.58 + Math.random() * 0.07 : agitated ? 0.12 + Math.abs(Math.sin(t * 7)) * 0.14 : 0.0 + Math.max(0, Math.sin(t * 0.8) - 0.6) * 0.12;
-      halves[0].rotation.y = -open; halves[1].rotation.y = open;
+      setOpen(open);
       if (open > 0.08 || strands.some((s) => s.m[0].visible)) { g.updateMatrixWorld(true); updStrands(open); }
     },
   };

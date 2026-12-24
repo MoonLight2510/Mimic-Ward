@@ -625,7 +625,8 @@ export class AudioEngine {
     this.tone(this.sfx, t, 'sine', 70, 22, 1.6, 1.0);
     this.burst(this.sfx, t, 0.3, 'lowpass', 380, 1.0);
     this.roar(this.sfx, t, { base: 50, peak: 105, end: 40, dur: 1.5, vol: 1.0 });
-    this.flesh(this.sfx, t + 0.05, 5, 0.6);
+    this.humanScream({ female: Math.random() < 0.5, dur: 1.6, vol: 0.45, agony: true, pitch: 0.85 });
+    this.flesh(this.sfx, t + 0.05, 8, 0.8);
     // kurban yüzleri: pes, boğuk insan inlemeleri (sağ/sol/orta)
     for (let i = 0; i < 3; i++) {
       const st = t + 0.08 + i * 0.09; const o = c.createOscillator(); o.type = 'sawtooth'; const base = 140 + i * 45;
@@ -636,6 +637,40 @@ export class AudioEngine {
       gg.connect(pan).connect(this.sfx); o.start(st); o.stop(st + 1.2);
     }
     for (const f of [61.7, 65.4, 92.5]) this.tone(this.sfx, t, 'sine', f, f * 0.97, 2.0, 0.1);
+  }
+
+  /** çok sesli canavar çığlığı: derin kükreme + içinden yükselen insan çığlıkları + ters çalınmış nefes */
+  monsterHowl(vol = 1) {
+    const t = this.now; const out = this.ctx.createGain(); out.gain.value = vol; out.connect(this.sfx);
+    this.roar(out, t, { base: 42, peak: 96, end: 34, dur: 2.2, vol: 1.0 });
+    this.roar(out, t + 0.05, { base: 63, peak: 140, end: 52, dur: 1.9, vol: 0.55 });
+    // kurbanların sesi: kadın ve erkek, aynı anda, hafif gecikmeli
+    this.humanScream({ dest: out, female: true, dur: 1.9, vol: 0.32, agony: true, pitch: 0.82 });
+    this.humanScream({ dest: out, female: false, dur: 2.1, vol: 0.32, agony: true, pitch: 0.78 });
+    // dişlerin birbirine çarpması
+    for (let i = 0; i < 9; i++) this.burst(out, t + 0.1 + i * 0.07 + Math.random() * 0.03, 0.025, 'bandpass', 1800 + Math.random() * 600, 0.28, 4);
+    // infrasonik göğüs darbesi
+    this.tone(out, t, 'sine', 38, 18, 2.4, 1.0);
+    setTimeout(() => out.disconnect(), 4000);
+  }
+  /** ani yaklaşan uğultu (jumpscare öncesi): geriye çalınmış zil gibi yükselir, birden kesilir */
+  reverseRise(dur = 0.6) {
+    const t = this.now; const c = this.ctx; const g = c.createGain(); g.connect(this.sfx);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.7, t + dur); g.gain.setValueAtTime(0.0001, t + dur + 0.01);
+    for (const f of [55, 82.4, 110, 164.8]) { const o = c.createOscillator(); o.type = 'sawtooth'; o.frequency.setValueAtTime(f * 0.8, t); o.frequency.exponentialRampToValueAtTime(f, t + dur); const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(200, t); lp.frequency.exponentialRampToValueAtTime(2400, t + dur); o.connect(lp).connect(g); o.start(t); o.stop(t + dur + 0.05); }
+    const n = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'lowpass'; bp.frequency.setValueAtTime(300, t); bp.frequency.exponentialRampToValueAtTime(3000, t + dur); n.connect(bp).connect(g); n.start(t); n.stop(t + dur + 0.05);
+    setTimeout(() => g.disconnect(), (dur + 0.5) * 1000);
+  }
+  /** kulağının dibinde ıslak nefes ve salya */
+  wetBreath() {
+    const t = this.now; const c = this.ctx;
+    for (let i = 0; i < 2; i++) {
+      const st = t + i * 0.7; const s = this.noiseSrc(); const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.setValueAtTime(380, st); bp.frequency.linearRampToValueAtTime(700, st + 0.5); bp.Q.value = 1.8;
+      const g = c.createGain(); g.gain.setValueAtTime(0.0001, st); g.gain.exponentialRampToValueAtTime(0.5, st + 0.15); g.gain.exponentialRampToValueAtTime(0.0001, st + 0.6);
+      s.connect(bp).connect(g).connect(this.sfx); s.start(st); s.stop(st + 0.7);
+      this.tone(this.sfx, st, 'sawtooth', 55, 48, 0.55, 0.12);
+      for (let k = 0; k < 4; k++) this.burst(this.sfx, st + 0.1 + Math.random() * 0.4, 0.03, 'bandpass', 900 + Math.random() * 500, 0.15, 3);
+    }
   }
 
   /** Yerde sürünme: kumaş/ten sürtünmesi + avuç darbesi */

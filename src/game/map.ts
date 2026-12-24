@@ -2,7 +2,7 @@
 // Lejant:
 //  #  duvar              .  zemin
 //  1  koğuş kapısı (şalterle açılır)   2  kazan dairesi kapısı (sigortalarla)
-//  4  doğu kanadı kapıları (jeneratörle açılır)   5  ana giriş kapısı (zincir kesilince)
+//  3  güvenlik odası kapısı (anahtarla)   4  doğu kanadı kapıları (jeneratörle açılır)   5  ana giriş kapısı (zincir kesilince)
 //  X  avlu (dışarısı)    T  fener masası   V  havalandırma girişi   G  ana kapı zinciri
 //  S  doğma noktası      f  hasta dosyası (duvar panosu)   b  acil şalter
 //  x  sigorta kutusu     g  jeneratör
@@ -21,7 +21,7 @@ export const MAP: string[] = [
   '#Bn..Lb#L...K#D....K#c.L.....#c..LD#D..Lc########',
   '###1######.#####.#######.#######.#####.##########',
   '#............................4...........########',
-  '##.###.##.#####.###.###.##.#####.##.##.##########',
+  '##.###.##.#####3###.###.##.#####.##.##.##########',
   '#K..K#.#D..K#K..L#c..K#.#c..c#L..K#.#K..L########',
   '#L..L#.#L..L#L...#s..s#.#L..L#c..L#.#D..K########',
   '#c..L#.#L..c#D..c#L..L#.#K..L#s..c#.#...c########',
@@ -42,7 +42,7 @@ export const MAP: string[] = [
 export const W = MAP[0].length;
 export const H = MAP.length;
 
-export type DoorId = '1' | '2' | '4' | '5';
+export type DoorId = '1' | '2' | '3' | '4' | '5';
 
 export function cellAt(cx: number, cz: number): string {
   if (cx < 0 || cz < 0 || cx >= W || cz >= H) return '#';
@@ -52,7 +52,7 @@ export const cellCenter = (cx: number, cz: number) => ({ x: cx * CELL + CELL / 2
 export const toCell = (x: number, z: number) => ({ cx: Math.floor(x / CELL), cz: Math.floor(z / CELL) });
 export const wp = (cx: number, cz: number, y = 1.6): [number, number, number] => [cx * CELL + CELL / 2, y, cz * CELL + CELL / 2];
 
-export function isDoor(c: string): c is DoorId { return c === '1' || c === '2' || c === '4' || c === '5'; }
+export function isDoor(c: string): c is DoorId { return c === '1' || c === '2' || c === '3' || c === '4' || c === '5'; }
 
 export function isSolid(cx: number, cz: number, openDoors: Record<string, boolean>): boolean {
   const c = cellAt(cx, cz);
@@ -86,7 +86,7 @@ export const ROOMS: Room[] = [
   { id: 'lobby', name: 'GİRİŞ HOLÜ', x0: 30, z0: 17, x1: 40, z1: 21, timed: false, door: [35, 16] },
 ];
 /** Kilitli kanatlar: oda → gereken kapı */
-export const ROOM_DOOR: Record<string, string> = { ward: '1', boiler: '2', xray: '4', laundry: '4', chapel: '4', director: '4', lobby: '4' };
+export const ROOM_DOOR: Record<string, string> = { ward: '1', boiler: '2', security: '3', xray: '4', laundry: '4', chapel: '4', director: '4', lobby: '4' };
 /** Havalandırma çiftleri (iki uç birbirine bağlı) */
 export const VENTS: [[number, number], [number, number]][] = [
   [[12, 2], [3, 13]], [[18, 1], [9, 13]], [[24, 1], [27, 13]], [[32, 1], [38, 13]], [[31, 13], [36, 5]],

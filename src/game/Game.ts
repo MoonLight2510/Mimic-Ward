@@ -12,7 +12,8 @@ import { CinematicPlayer, INTRO, TRAILER, type Shot } from './cinematic';
 import { deathShots } from './deathEndings';
 import { keysOf, type Bind } from './keys';
 import { BLEED_OUT, GATE_TIME, HostSim, initialWorld, setDifficulty } from './HostSim';
-import { SEARCH_TIME, buildInteractables, promptFor, type Interactable } from './interactables';
+import { buildInteractables, promptFor, type Interactable } from './interactables';
+import { buildItemModel } from '../engine/itemModels';
 import { CELL, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, toCell, wp, zoneAt } from './map';
 import { lineOfSight } from './pathfinding';
 import { FAKE_OBJECTIVES, FILE_TEXT, NOTES, WALL_WRITINGS, WHISPERS } from './story';
@@ -63,7 +64,7 @@ export interface HudState {
   fear: number;
   sanity: number;
   charName: string;
-  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[]; cutter: number };
+  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[]; cutter: number; key: number };
   room: { name: string; time: number; max: number } | null;
   alarm: boolean;
   hidden: { breath: number; holding: boolean; danger: number } | null;
@@ -79,7 +80,7 @@ export type Action = 'interact' | 'flash' | 'shoot' | 'crouch' | 'charge' | 'jou
 
 const EYE = 1.62, CROUCH_EYE = 1.0, RADIUS = 0.3;
 const ITEM_LABEL: Record<string, string> = {
-  flashlight: 'El feneri', cutter: 'Zincir makası', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
+  flashlight: 'El feneri', key: 'Güvenlik anahtarı', cutter: 'Zincir makası', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
 };
 
 interface TutStep { text: string; keys: string[]; done: (g: Game) => boolean; maxTime?: number }
@@ -168,6 +169,7 @@ export class Game {
   private lightPool: THREE.PointLight[] = [];
   /** telefon / düşük ayar: ağır efektler kapalı */
   private lowGfx = false;
+  private itemMeshes = new Map<string, THREE.Object3D>();
   /**
    * Telefon: bina yüzeyleri fiziksel (Standard) yerine Lambert malzemeye geçer — piksel başına
    * ışık hesabı birkaç kat ucuz; avlu projektörü kalkar (ay ışığı kalır). Işık sayısı sabit kalır.
@@ -203,7 +205,7 @@ export class Game {
   private hbTimer = 0; private crackTimer = 3; private mStepAcc = 0;
   private js: { t: number; fake?: boolean } | null = null;
   private shake = 0;
-  private doorOpen: Record<string, number> = { '1': 0, '2': 0, '4': 0, '5': 0 };
+  private doorOpen: Record<string, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
   private beacon: THREE.Group;
   private beaconMat: THREE.MeshBasicMaterial;
   private dust: THREE.Points;
@@ -464,16 +466,21 @@ export class Game {
           this.fileText = FILE_TEXT((me?.name ?? '?').toLocaleUpperCase('tr-TR'), this.ch.role, 9800 + Math.floor(Math.random() * 199)); a.pickup();
         }
         break;
-      case 'found': {
-        if (ev.pid !== this.myId) break;
+      case 'opened': {
         const it = this.items.find((i) => i.id === ev.id);
         if (it) a.drawer(it.x, it.z, it.sub === 'chest' || it.sub === 'cabinet');
+        if (ev.pid === this.myId && !ev.item) { this.found = { item: '', label: ITEM_LABEL[''] ?? '', id: this.foundId++ }; this.foundUntil = performance.now() + 1400; }
+        break;
+      }
+      case 'found': {
+        if (ev.pid !== this.myId) break;
         this.found = { item: ev.item, label: ITEM_LABEL[ev.item] ?? '', id: this.foundId++ }; this.foundUntil = performance.now() + 2600;
         if (ev.item) { a.pickup(); this.vib(25); }
         if (ev.item === 'battery') this.battery = Math.min(100, this.battery + 60);
         if (ev.item === 'flashlight') this.pushMsg('El fenerini buldun. [F] ile aç.', 'info', 5);
         if (ev.item === 'note' && ev.note !== undefined) { const n = NOTES[ev.note]; this.noteOpen = { title: this.nameStr(n.title), body: this.nameStr(n.body) }; this.sanity -= 3; }
         if (ev.item === 'pill') this.pushMsg('Sakinleştirici aldın. [H] ile kullan — aklını toparlar.', 'info', 5);
+        if (ev.item === 'key') this.pushMsg('Güvenlik odasının anahtarı. Güvenlik odası ana koridorda — kurusıkı orada.', 'warn', 7);
         if (ev.item === 'gun') this.pushMsg('Kurusıkı! [G] / sağ tık ile ateş et — Nöbetçi\'yi 18 sn bayıltır. Iskalarsan O gelir.', 'warn', 8);
         break;
       }
@@ -627,7 +634,6 @@ export class Game {
     if (!t) return 0;
     if (t.kind === 'revive') return 3 * this.ch.revive;
     const it = t.it!;
-    if (it.kind === 'container') return SEARCH_TIME[it.sub!] * this.ch.searchMul;
     if (it.kind === 'generator' && this.world.fuelPoured >= 2) return 2.2;
     return 0;
   }
@@ -736,7 +742,7 @@ export class Game {
     }
     H('II. SİGORTALAR — Batı kanadı', w.stage > 2);
     if (w.stage === 2) {
-      S('Odalara gir: çekmeceleri, masaları, sandıkları ve dosya dolaplarını ara (E basılı)', w.fuses >= 3);
+      S('Odalara gir: çekmeceleri, masaları, sandıkları ve dolapları aç (E), içindekini al (E)', w.fuses >= 3);
       S(`Sigortaları topla (${w.fuses}/3)`, w.fuses >= 3);
       S('Sigortaları alt koridordaki sarı şeritli sigorta kutusuna tak (E)', w.fusesInstalled);
       S(`İleride lazım: benzin bidonu (${w.fuel}/2)`, w.fuel >= 2);
@@ -1137,7 +1143,7 @@ export class Game {
     this.updateSanity(dt, t, mdist, los, agitated);
 
     // kapılar, kaplar, dolaplar
-    for (const id of ['1', '2', '4', '5'] as const) {
+    for (const id of ['1', '2', '3', '4', '5'] as const) {
       const d = this.level.doors[id]; if (!d) continue;
       this.doorOpen[id] += ((w.doors[id] ? 1 : 0) - this.doorOpen[id]) * Math.min(1, dt * (id === '5' ? 0.5 : 1.5));
       const o = this.doorOpen[id];
@@ -1145,11 +1151,24 @@ export class Game {
       if (id === '5') { const ch = d.mesh.getObjectByName('chain'); if (ch) ch.visible = !w.chainCut; }
     }
     for (const [id, c] of this.level.containers) {
+      const item = w.opened[id];
+      if (item && !this.itemMeshes.has(id)) {
+        const m = buildItemModel(item);
+        if (m) {
+          const chest = c.sub === 'chest';
+          const host = chest ? c.part.parent! : c.part;
+          const pos: Record<string, [number, number, number]> = { nightstand: [0, 0.055, 0.06], desk: [0, 0.035, 0.12], cabinet: [0.02, 0.13, 0.12], chest: [0, 0.43, 0.02] };
+          m.position.set(...pos[c.sub]);
+          m.rotation.y += (id.length % 5) * 0.3 - 0.6;
+          host.add(m); this.itemMeshes.set(id, m);
+        }
+      }
+      const im = this.itemMeshes.get(id); if (im) im.visible = !!item && !w.taken[id];
       const target = w.opened[id] !== undefined ? 1 : 0;
       if (c.open === target) continue;
       c.open += (target - c.open) * Math.min(1, dt * 6); if (Math.abs(target - c.open) < 0.01) c.open = target;
       if (c.sub === 'chest') c.part.rotation.x = -1.2 * c.open;
-      else c.part.position.z = (c.sub === 'cabinet' ? 0.38 : c.sub === 'desk' ? 0.35 : 0.28) * c.open;
+      else c.part.position.z = (c.sub === 'cabinet' ? 0.42 : c.sub === 'desk' ? 0.4 : 0.32) * c.open;
     }
     for (const [id, l] of this.level.lockers) {
       const target = now < (this.lockerAnim.get(id) ?? 0) ? 1 : 0;
@@ -1598,7 +1617,7 @@ export class Game {
       fear: this.fear,
       sanity: this.sanity,
       charName: this.lobby.find((p) => p.id === this.myId)?.name ?? this.ch.name,
-      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes], cutter: w.cutter },
+      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes], cutter: w.cutter, key: w.key },
       room: room?.timed && !inCine ? { name: room.name, time: w.roomTimers[room.id] ?? 35, max: 35 } : null,
       alarm: now < this.alarmUntilLocal && room?.id === this.alarmRoomLocal,
       hidden: this.hiddenIn ? { breath: this.breath, holding: this.holding, danger } : null,

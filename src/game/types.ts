@@ -26,7 +26,7 @@ export interface PlayerNet {
 export type MonsterMode = 'patrol' | 'search' | 'investigate' | 'chase' | 'retreat' | 'hunt' | 'idle' | 'stunned';
 export interface MonsterNet { x: number; z: number; yaw: number; mode: MonsterMode; speed: number }
 
-export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | 'cutter' | '';
+export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | 'cutter' | 'key' | '';
 
 export interface WorldState {
   stage: number;               // 1 koğuş · 2 sigortalar · 3 kazan dairesi · 4 doğu kanadı/kaçış · 5 bitti
@@ -34,7 +34,9 @@ export interface WorldState {
   flashlights: Record<string, boolean>;
   fileRead: boolean;
   breaker: boolean;
-  opened: Record<string, ItemType>;   // açılmış kaplar → bulunan
+  opened: Record<string, ItemType>;   // açılmış kaplar → içindeki (herkes görür)
+  taken: Record<string, boolean>;     // içinden alınmış kaplar
+  key: number;                        // güvenlik odası anahtarı
   fuses: number;
   fuel: number;
   fuelPoured: number;
@@ -63,6 +65,7 @@ export interface ChatMsg { id: string; name: string; color: number; text: string
 
 export type GameEvent =
   | { e: 'jumpscare'; pid: string }
+  | { e: 'opened'; pid: string; id: string; item: ItemType }
   | { e: 'revived'; pid: string; by: string }
   | { e: 'respawn'; pid: string; x: number; z: number }
   | { e: 'msg'; text: string; tone?: 'info' | 'warn' | 'radio' }

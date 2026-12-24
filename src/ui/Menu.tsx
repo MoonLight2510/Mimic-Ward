@@ -16,7 +16,7 @@ export function controlsFor(st?: S2): [string, string][] {
   const k = keysOf(st?.keys); const L = keyLabel;
   return [
     [`${L(k.forward)} ${L(k.left)} ${L(k.back)} ${L(k.right)}`, 'Hareket'], [L(k.run), 'Koş (gürültülü)'], [L(k.crouch), 'Çömel / sessiz'], ['FARE', 'Etrafa bak'],
-    [`${L(k.interact)} (basılı)`, 'Ara · etkileşim · kaldır'], [`${L(k.breath)} (basılı)`, 'Dolapta nefes tut'],
+    [L(k.interact), 'Aç · al · etkileşim (kaldırmak için basılı)'], [`${L(k.breath)} (basılı)`, 'Dolapta nefes tut'],
     [L(k.flash), 'Fener'], [`${L(k.charge)} (basılı)`, 'Feneri şarj et'], [k.shoot === 'KeyG' ? 'G / SAĞ TIK' : L(k.shoot), 'Kurusıkı ateşle'], [L(k.pill), 'Sakinleştirici'],
     [L(k.journal), 'Defter & notlar'], [`${L(k.talk)} (basılı)`, 'Telsiz'], [L(k.chat), 'Sohbet'], ['ESC', 'Duraklat'],
   ];

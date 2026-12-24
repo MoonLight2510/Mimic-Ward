@@ -25,7 +25,7 @@ export function initialWorld(nPlayers: number): WorldState {
   ROOMS.filter((r) => r.timed).forEach((r) => (roomTimers[r.id] = ROOM_TIME));
   return {
     stage: 1, doors: {}, flashlights: {}, fileRead: false, breaker: false,
-    opened: {}, fuses: 0, fuel: 0, fuelPoured: 0, fusesInstalled: false, generator: false,
+    opened: {}, taken: {}, key: 0, fuses: 0, fuel: 0, fuelPoured: 0, fusesInstalled: false, generator: false,
     gunOwner: '', ammo: 0, pills: 0, notes: [], hidden: {}, roomTimers, alarmRoom: '', alarmUntil: 0,
     cutter: 0, chainCut: false, gateOpenAt: 0,
     stunUntil: 0, ended: null, time: 0,
@@ -76,6 +76,7 @@ export class HostSim {
     put(ward[0], 'note', 0);
     put(ward[1], 'battery');
     put(shuffle(cont.filter((i) => i.room === 'security'))[0], 'gun');
+    put(shuffle([...ward.slice(2), ...west.filter((i) => i.room !== 'security')]).find((i) => !this.contents.has(i.id)), 'key');
     // üç sigorta üç farklı batı odasında
     const used = new Set<string>();
     for (const it of west) { if (used.size >= 3) break; if (used.has(it.room) || this.contents.has(it.id)) continue; used.add(it.room); put(it, 'fuse'); }
@@ -208,15 +209,28 @@ export class HostSim {
         this.msg('Sigorta kutusunun üç sigortası sökülmüş. Odaları ara: çekmeceler, sandıklar, dolaplar.', 'info');
         break;
       case 'container': {
-        if (w.opened[id] !== undefined) return;
         const c = this.contents.get(id) ?? { item: '' as ItemType };
-        w.opened[id] = c.item;
-        snd('open');
-        this.monster.hear(it.x, it.z, 7, this.mh());
+        if (w.opened[id] === undefined) {
+          // tek basışta açılır; eşya içinde görünür
+          w.opened[id] = c.item;
+          snd('open');
+          this.monster.hear(it.x, it.z, 6, this.mh());
+          this.emit({ e: 'opened', pid: p.id, id, item: c.item });
+          return;
+        }
+        if (!c.item || w.taken[id]) return;
+        w.taken[id] = true;
         this.give(p, c.item, c.note);
         this.emit({ e: 'found', pid: p.id, id, item: c.item, note: c.note });
         break;
       }
+      case 'sdoor':
+        if (w.doors['3']) return;
+        if (w.key <= 0) { snd('locked'); return; }
+        w.key--; w.doors['3'] = true;
+        this.emit({ e: 'sound', s: 'door', x: it.x, z: it.z + 1 });
+        this.msg(`${p.name} güvenlik odasının kilidini açtı.`, 'warn');
+        break;
       case 'locker': {
         const occ = Object.entries(w.hidden).find(([, l]) => l === id);
         if (occ) return;
@@ -265,6 +279,7 @@ export class HostSim {
       case 'flashlight': w.flashlights[p.id] = true; break;
       case 'fuse': w.fuses++; this.msg(`${p.name} bir sigorta buldu (${w.fuses}/3).`); break;
       case 'fuel': w.fuel++; this.msg(`${p.name} bir benzin bidonu buldu.`); break;
+      case 'key': w.key++; this.msg(`${p.name} bir anahtar buldu — üzerinde "GÜVENLİK" yazıyor.`, 'warn'); break;
       case 'cutter': w.cutter++; this.msg(`${p.name} bir zincir makası buldu! Ana kapıya — giriş holüne.`, 'warn'); break;
       case 'gun': if (!w.gunOwner) w.gunOwner = p.id; w.ammo += 2; this.msg(`${p.name} bir kurusıkı tabanca buldu.`, 'warn'); break;
       case 'ammo': w.ammo += 2; break;
@@ -364,12 +379,12 @@ export class HostSim {
       }
       b.revive = 0; p.crouch = false;
       if (!downed && d < 4.5 && this.monster.mode !== 'chase') {
-        const cnt = this.items.find((i) => i.kind === 'container' && w.opened[i.id] === undefined && i.room !== 'ward' && Math.hypot(i.x - p.x, i.z - p.z) < 2.2);
+        const cnt = this.items.find((i) => i.kind === 'container' && (w.opened[i.id] === undefined || (w.opened[i.id] && !w.taken[i.id])) && i.room !== 'ward' && Math.hypot(i.x - p.x, i.z - p.z) < 2.2);
         if (cnt) {
           if (b.searchId !== cnt.id) { b.searchId = cnt.id; b.search = 0; }
           b.search += dt; p.moving = false;
           p.yaw = Math.atan2(-(cnt.x - p.x), -(cnt.z - p.z));
-          if (b.search > SEARCH_TIME[cnt.sub!] * 1.3) { this.interact(p, cnt.id); b.search = 0; }
+          if (b.search > SEARCH_TIME[cnt.sub!] * 0.6) { this.interact(p, cnt.id); b.search = 0; }
           continue;
         }
       }

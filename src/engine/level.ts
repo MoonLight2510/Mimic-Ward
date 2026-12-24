@@ -92,7 +92,7 @@ export function buildLevel(items: Interactable[]): Level {
       for (let i = 0; i < 14; i++) { const l = new THREE.Mesh(new THREE.TorusGeometry(0.035, 0.009, 6, 10), cm); l.position.set(-0.32 + i * 0.05, -0.15 + Math.sin(i * 0.5) * 0.05, 0.07); l.rotation.y = i % 2 ? Math.PI / 2 : 0; chain.add(l); }
       const lock = new THREE.Mesh(box(0.09, 0.11, 0.04), brass); lock.position.set(0.05, -0.25, 0.08); chain.add(lock);
     } else {
-      const dt = doorTexture(ch === '1' ? 50 : ch === '2' ? 51 : 52, ch === '1' ? 'B-101' : ch === '2' ? 'K-001' : 'C-KANAT');
+      const dt = doorTexture(ch === '1' ? 50 : ch === '2' ? 51 : ch === '3' ? 53 : 52, ch === '1' ? 'B-101' : ch === '2' ? 'K-001' : ch === '3' ? 'GÜVENLİK' : 'C-KANAT');
       const dm = new THREE.MeshStandardMaterial({ map: dt.map, bumpMap: dt.bump, roughness: 0.7, metalness: 0.3 });
       const p = new THREE.Mesh(box(CELL, WALL_H, 0.12), [metal, metal, metal, metal, dm, dm]);
       p.position.y = WALL_H / 2; p.name = 'P'; g.add(p);

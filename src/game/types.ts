@@ -70,7 +70,7 @@ export type GameEvent =
   | { e: 'respawn'; pid: string; x: number; z: number }
   | { e: 'msg'; text: string; tone?: 'info' | 'warn' | 'radio' }
   | { e: 'sound'; s: 'door' | 'pickup' | 'breaker' | 'generator' | 'elevator' | 'fusebox' | 'locked' | 'pour' | 'locker' | 'open' | 'vent' | 'chain'; x: number; z: number }
-  | { e: 'mimic'; x: number; z: number; name: string; text: string; target: string; pa: boolean }
+  | { e: 'mimic'; x: number; z: number; name: string; text: string; target: string; pa: boolean; who?: string }
   | { e: 'file'; pid: string }
   | { e: 'found'; pid: string; id: string; item: ItemType; note?: number }
   | { e: 'hide'; pid: string; locker: string; x: number; z: number; yaw: number }

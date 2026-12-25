@@ -313,8 +313,23 @@ export class MonsterAI implements MonsterNet {
         const lines = PA_LINES(tgt.name);
         h.emit({ e: 'mimic', x: this.x, z: this.z, name: 'ANONS', text: lines[Math.floor(h.rand() * lines.length)], target: tgt.id, pa: true });
       } else {
-        const who = others[Math.floor(h.rand() * others.length)];
-        h.emit({ e: 'mimic', x: this.x, z: this.z, name: who.name, text: MIMIC_LINES[Math.floor(h.rand() * MIMIC_LINES.length)], target: tgt.id, pa: false });
+        // önce ölmüş / yerdeki arkadaşın sesi; yoksa rastgele biri
+        const fallen = others.filter((p) => p.dead || p.downed);
+        const who = (fallen.length && h.rand() < 0.8 ? fallen : others)[Math.floor(h.rand() * (fallen.length && h.rand() < 0.8 ? fallen : others).length)] ?? others[0];
+        // hedefin 7–16 m ötesinde, görüş hattı dışında, ulaşılabilir bir nokta
+        let lx = this.x, lz = this.z;
+        for (let k = 0; k < 40; k++) {
+          const a = h.rand() * Math.PI * 2, r = 7 + h.rand() * 9;
+          const x = tgt.x + Math.cos(a) * r, z = tgt.z + Math.sin(a) * r;
+          const c = toCell(x, z);
+          if (isSolid(c.cx, c.cz, w.doors) || cellAt(c.cx, c.cz) === 'X') continue;
+          if (lineOfSight(tgt.x, tgt.z, x, z, w.doors)) continue;
+          if (!this.reachable(x, z, h, 30)) continue;
+          lx = x; lz = z; break;
+        }
+        h.emit({ e: 'mimic', x: lx, z: lz, name: who.name, text: MIMIC_LINES[Math.floor(h.rand() * MIMIC_LINES.length)], target: tgt.id, pa: false, who: who.id });
+        // sesin geldiği yere gidip bekler
+        if (this.mode !== 'retreat') { this.lastSeen = { x: lx, z: lz }; this.setMode('investigate', 25); this.goTo(lx, lz, h); }
       }
     }
   }

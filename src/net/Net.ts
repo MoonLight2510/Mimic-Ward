@@ -137,13 +137,74 @@ export class Voice {
   private peers = new Map<string, { a: HTMLAudioElement; g: GainNode; an: AnalyserNode; c: MediaConnection }>();
   private calling = new Set<string>();
   private buf = new Uint8Array(512);
+  /** oyuncu → kayıtlı konuşma parçaları (canavar bunları taklit eder) */
+  private clips = new Map<string, AudioBuffer[]>();
+  private recs = new Map<string, () => void>();
   constructor(private peer: Peer) {}
+
+  /**
+   * Bir ses akışını dinle; konuşma bölümlerini (0.5–3 sn) kısa parçalar olarak sakla.
+   * Kayıtlar yalnızca bu cihazda, bellekte durur; hiçbir yere gönderilmez.
+   */
+  private record(id: string, src: AudioNode) {
+    if (!this.ctx || this.recs.has(id)) return;
+    const ctx = this.ctx, sr = ctx.sampleRate;
+    const proc = ctx.createScriptProcessor(4096, 1, 1);
+    const mute = ctx.createGain(); mute.gain.value = 0;
+    src.connect(proc); proc.connect(mute).connect(ctx.destination);
+    const ring = new Float32Array(sr * 6); let w = 0;
+    let speaking = 0, silent = 0, startW = 0;
+    proc.onaudioprocess = (e) => {
+      const d = e.inputBuffer.getChannelData(0);
+      let s = 0; for (let i = 0; i < d.length; i++) s += d[i] * d[i];
+      const rms = Math.sqrt(s / d.length);
+      for (let i = 0; i < d.length; i++) { ring[w] = d[i]; w = (w + 1) % ring.length; }
+      const dur = d.length / sr;
+      if (rms > 0.015) { if (!speaking) startW = (w - d.length * 2 + ring.length) % ring.length; speaking += dur; silent = 0; }
+      else if (speaking) {
+        silent += dur;
+        if (silent > 0.35) {
+          if (speaking > 0.5) {
+            const len = Math.min(Math.floor((speaking + 0.35) * sr), sr * 3);
+            const b = ctx.createBuffer(1, len, sr); const out = b.getChannelData(0);
+            for (let i = 0; i < len; i++) out[i] = ring[(startW + i) % ring.length];
+            const list = this.clips.get(id) ?? []; list.push(b); if (list.length > 6) list.shift(); this.clips.set(id, list);
+          }
+          speaking = 0; silent = 0;
+        }
+      }
+    };
+    this.recs.set(id, () => { proc.disconnect(); mute.disconnect(); });
+  }
+  hasClip(id: string) { return (this.clips.get(id)?.length ?? 0) > 0; }
+  /** taklit: kayıtlı bir parçayı biraz kalın, boğuk ve yankılı çal (pan: -1..1, vol: 0..1) */
+  playMimic(id: string, pan: number, vol: number): boolean {
+    const list = this.clips.get(id); if (!this.ctx || !list?.length) return false;
+    const ctx = this.ctx, t = ctx.currentTime;
+    const b = list[Math.floor(Math.random() * list.length)];
+    const src = ctx.createBufferSource(); src.buffer = b;
+    src.playbackRate.value = 0.9 + Math.random() * 0.05;     // hafif kalın: tanıdık ama yanlış
+    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 220;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 1800 + (1 - vol) * -900;
+    const sh = ctx.createWaveShaper(); const cv = new Float32Array(256); for (let i = 0; i < 256; i++) { const x = i / 128 - 1; cv[i] = Math.tanh(x * 2.2); } sh.curve = cv;
+    const g = ctx.createGain(); g.gain.value = 0.9 * vol;
+    const p = ctx.createStereoPanner(); p.pan.value = Math.max(-1, Math.min(1, pan));
+    // ikinci, gecikmeli ve pes kopya: arkasında başka bir şey de konuşuyor
+    const d = ctx.createDelay(1); d.delayTime.value = 0.045; const dg = ctx.createGain(); dg.gain.value = 0.35;
+    const src2 = ctx.createBufferSource(); src2.buffer = b; src2.playbackRate.value = src.playbackRate.value * 0.82;
+    src.connect(hp).connect(lp).connect(sh).connect(g).connect(p).connect(ctx.destination);
+    src2.connect(d).connect(dg).connect(lp);
+    src.start(t); src2.start(t);
+    src.onended = () => { [src, src2, hp, lp, sh, g, p, d, dg].forEach((n) => n.disconnect()); };
+    return true;
+  }
   async enable(mode: 'open' | 'ptt' = 'open') {
     this.mode = mode;
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     this.ctx ??= new AudioContext({ latencyHint: 'playback' });
     const src = this.ctx.createMediaStreamSource(this.stream);
     this.myAn = this.ctx.createAnalyser(); this.myAn.fftSize = 512; src.connect(this.myAn);
+    this.record(this.peer.id, src);
     this.apply();
   }
   resume() { if (this.ctx?.state === 'suspended') this.ctx.resume().catch(() => {}); }
@@ -196,6 +257,7 @@ export class Voice {
       const g = this.ctx.createGain(); g.gain.value = 1;
       const an = this.ctx.createAnalyser(); an.fftSize = 512;
       src.connect(an); src.connect(g).connect(this.ctx.destination);
+      this.recs.get(c.peer)?.(); this.recs.delete(c.peer); this.record(c.peer, src);
       this.peers.set(c.peer, { a, g, an, c });
       this.calling.delete(c.peer);
     });
@@ -206,6 +268,7 @@ export class Voice {
   setPeerVolume(id: string, v: number) { const p = this.peers.get(id); if (p && this.ctx) p.g.gain.setTargetAtTime(v, this.ctx.currentTime, 0.1); }
   setVolume(v: number) { this.peers.forEach((p) => p.g.gain.setValueAtTime(v, this.ctx!.currentTime)); }
   stop() {
+    this.recs.forEach((f) => f()); this.recs.clear(); this.clips.clear();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.peers.forEach((p) => { p.a.pause(); p.c.close(); });
     this.peers.clear(); this.ctx?.close().catch(() => {});

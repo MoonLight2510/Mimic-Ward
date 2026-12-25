@@ -456,7 +456,16 @@ export class Game {
         if (ev.target !== this.myId && d > 28) break;
         const tag = this.ch.sensesMimic ? '[TAKLİT] ' : '';
         if (ev.pa) { a.static(0.5, 0.15); a.speak(ev.text, 0.1, 0.7); this.showSubtitle(`${tag}[ANONS] ${ev.text}`, 6); }
-        else { a.static(0.4, 0.1); a.whisper(ev.x, ev.z, 2.4); a.speak(ev.text, 0.6, 0.8, 0.5); this.pushMsg(`${tag}📻 ${ev.name}: ...${ev.text}`, 'radio', 7); }
+        else {
+          // gerçek taklit: o oyuncunun kayıtlı sesi, sesin geldiği yönden
+          const dx = ev.x - this.pos.x, dz = ev.z - this.pos.z;
+          const right = dx * Math.cos(this.yaw) - dz * Math.sin(this.yaw);
+          const pan = Math.max(-1, Math.min(1, right / Math.max(1, Math.hypot(dx, dz)))) * 0.85;
+          const vol = Math.max(0.25, Math.min(1, 1.2 - d / 22));
+          const real = !!ev.who && !!this.voice && this.voice.playMimic(ev.who, pan, vol);
+          if (real) { a.whisper(ev.x, ev.z, 1.2); if (this.ch.sensesMimic) this.pushMsg(`${tag}Bir ses... ${ev.name}?`, 'radio', 5); }
+          else { a.static(0.4, 0.1); a.whisper(ev.x, ev.z, 2.4); a.speak(ev.text, 0.6, 0.8, 0.5); this.pushMsg(`${tag}📻 ${ev.name}: ...${ev.text}`, 'radio', 7); }
+        }
         this.sanity -= 4 * this.ch.sanityMul;
         break;
       }

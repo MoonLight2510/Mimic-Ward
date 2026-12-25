@@ -181,3 +181,41 @@ export async function setAccName(name: string) {
   const { db, F } = await load();
   try { await F.updateDoc(F.doc(db, 'users', current.uid), { name }); } catch { /* */ }
 }
+
+// ---------------- sıralama tablosu (herkese açık: yalnızca ad, sayılar, rozetler) ----------------
+import { loadStats, saveStats, type BoardField, type BoardRow, type StatsStore } from '../game/stats';
+/** gece sonunda: hesap varsa toplam istatistikleri tabloya yaz */
+export async function pushBoard(st: StatsStore, name: string) {
+  if (!current) return;
+  const { db, F } = await load();
+  const s = st.stats;
+  try {
+    await F.setDoc(F.doc(db, 'leaderboard', current.uid), {
+      name: (current.name || name || 'Oyuncu').slice(0, 18), deaths: s.deaths, revives: s.revives, escapes: s.escapes, fails: s.fails, nights: s.nights,
+      badges: st.badges.slice(0, 40), updatedAt: F.serverTimestamp(),
+    });
+  } catch (e) { console.warn('Sıralama yazılamadı', e); }
+}
+/** girişte: buluttaki tablo kaydıyla cihazdakini birleştir (büyük olan) */
+async function pullBoard(uid: string) {
+  const { db, F } = await load();
+  try {
+    const sn = await F.getDoc(F.doc(db, 'leaderboard', uid)); const loc = loadStats();
+    if (sn.exists()) {
+      const d = sn.data() as Partial<StatsStore['stats']> & { badges?: string[] };
+      const s = loc.stats;
+      for (const k of ['deaths', 'revives', 'escapes', 'fails', 'nights'] as const) s[k] = Math.max(s[k], Number(d[k] ?? 0));
+      loc.badges = [...new Set([...loc.badges, ...(d.badges ?? [])])];
+      saveStats(loc);
+    }
+    if (loc.stats.nights > 0) await pushBoard(loc, current?.name ?? '');
+  } catch (e) { console.warn('Sıralama okunamadı', e); }
+}
+onAccount((a) => { if (a) void pullBoard(a.uid); });
+/** ilk 10 (alan büyükten küçüğe) */
+export async function topBoard(field: BoardField): Promise<BoardRow[]> {
+  const { db, F } = await load();
+  const q = F.query(F.collection(db, 'leaderboard'), F.orderBy(field, 'desc'), F.limit(10));
+  const r = await F.getDocs(q);
+  return r.docs.map((d) => { const x = d.data() as Record<string, unknown>; return { uid: d.id, name: String(x.name ?? '?'), value: Number(x[field] ?? 0), badges: (x.badges as string[]) ?? [] }; });
+}

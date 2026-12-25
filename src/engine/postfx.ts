@@ -21,6 +21,7 @@ const HorrorShader = {
     uGlitch: { value: 0 },
     uBlack: { value: 0 },
     uLids: { value: 0 },
+    uZoom: { value: 0 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -28,7 +29,7 @@ const HorrorShader = {
   `,
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime, uGrain, uVignette, uAberration, uFear, uFlash, uDown, uGlitch, uBlack, uLids;
+    uniform float uTime, uGrain, uVignette, uAberration, uFear, uFlash, uDown, uGlitch, uBlack, uLids, uZoom;
     uniform vec3 uFlashColor;
     varying vec2 vUv;
     float rand(vec2 co) { return fract(sin(dot(co, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -48,6 +49,12 @@ const HorrorShader = {
       col.r = texture2D(tDiffuse, uv + dir * ab).r;
       col.g = texture2D(tDiffuse, uv).g;
       col.b = texture2D(tDiffuse, uv - dir * ab).b;
+      // ani yakınlaşma bulanıklığı (jumpscare atılışı): merkeze doğru ışınsal iz
+      if (uZoom > 0.0) {
+        vec3 acc = col;
+        for (int i = 1; i < 8; i++) { float k = float(i) / 8.0 * uZoom * 0.18; acc += texture2D(tDiffuse, uv - dir * k).rgb; }
+        col = acc / 8.0;
+      }
       float n = rand(uv * vec2(1920.0, 1080.0) + fract(uTime * 13.7)) - 0.5;
       col += n * (uGrain + uFear * 0.015 + uGlitch * 0.2);
       float v = smoothstep(0.95, 0.25, length(dir) * uVignette * (1.0 + uFear * 0.3 + uDown * 0.8));
@@ -68,7 +75,7 @@ const HorrorShader = {
   `,
 };
 
-export type FxUniform = 'uTime' | 'uFear' | 'uFlash' | 'uDown' | 'uGrain' | 'uGlitch' | 'uBlack' | 'uLids';
+export type FxUniform = 'uTime' | 'uFear' | 'uFlash' | 'uDown' | 'uGrain' | 'uGlitch' | 'uBlack' | 'uLids' | 'uZoom';
 
 export class PostFX {
   composer: EffectComposer;

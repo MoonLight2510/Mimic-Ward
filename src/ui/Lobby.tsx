@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { PLAYER_COLORS, type Difficulty } from '../game/types';
+import { PLAYER_COLORS, MONSTER_KINDS, type Difficulty, type RoomInfo } from '../game/types';
 import { CHARACTERS, charOf } from '../game/characters';
 import type { Settings } from '../game/Game';
 import type { Session } from './App';
@@ -10,7 +10,7 @@ import { LobbyScene, type SlotInfo } from '../engine/lobbyScene';
 interface Props {
   session: Session; error: string; settings: Settings; onSettings: (s: Settings) => void;
   onStart: () => void; onLeave: () => void; onAddBot: () => void; onRemoveBot: (id: string) => void; onChar: (c: number) => void; myChar: number;
-  onChat: (text: string) => void; onRoom: (patch: { name?: string; diff?: Difficulty }) => void; onReady: (on: boolean) => void; onMic: () => void;
+  onChat: (text: string) => void; onRoom: (patch: Partial<RoomInfo>) => void; onReady: (on: boolean) => void; onMic: () => void;
   talkers: Set<string>;
 }
 
@@ -134,6 +134,15 @@ export function Lobby(p: Props) {
             {host && <button onClick={() => p.onRoom({ diff: DIFFS[(di + 1) % 3][0] })}>›</button>}
           </div>
           <em>{DIFFS[di][2]}</em>
+        </div>
+        <div className="lb-row">
+          <small>Canavar</small>
+          <div className="lb-mk">
+            {MONSTER_KINDS.map(([k, name, ic]) => (
+              <button key={k} className={(room.monster ?? 'normal') === k ? 'on' : ''} disabled={!host} onClick={() => p.onRoom({ monster: k })}><i>{ic}</i>{name}</button>
+            ))}
+          </div>
+          <em>{MONSTER_KINDS.find((m) => m[0] === (room.monster ?? 'normal'))![3]}</em>
         </div>
         <div className="lb-row">
           <small>Sesli Konuşma</small>

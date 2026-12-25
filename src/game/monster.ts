@@ -1,6 +1,6 @@
 import { CELL, ROOMS, ROOM_DOOR, W, cellAt, cellCenter, isSolid, portalOf, roomAt, toCell } from './map';
 import { bfs, distanceField, lineOfSight } from './pathfinding';
-import type { GameEvent, MonsterMode, MonsterNet, PlayerNet, WorldState } from './types';
+import type { GameEvent, MonsterKind, MonsterMode, MonsterNet, PlayerNet, WorldState } from './types';
 
 export interface MonsterHost {
   players: PlayerNet[];
@@ -12,6 +12,8 @@ export interface MonsterHost {
 
 /** zorluk: canavar hız çarpanı (HostSim ayarlar) */
 export const DIFF = { speed: 1, hearing: 1 };
+/** canavar türü (HostSim ayarlar) */
+export const MKIND: { kind: MonsterKind } = { kind: 'normal' };
 const SPEED: Record<MonsterMode, number> = { idle: 0, patrol: 1.6, search: 0.6, investigate: 2.5, chase: 4.0, hunt: 3.5, retreat: 2.6, stunned: 0 };
 const open = (id: string, doors: Record<string, boolean>) => !ROOM_DOOR[id] || !!doors[ROOM_DOOR[id]];
 
@@ -71,6 +73,8 @@ export class MonsterAI implements MonsterNet {
   /** Dışarıdan gelen ses (arama, silah, jeneratör, alarm) */
   hear(x: number, z: number, radius: number, h: MonsterHost, force = false) {
     if (this.mode === 'stunned' || this.mode === 'retreat') return;
+    if (MKIND.kind === 'deaf') return;                 // sağır: hiçbir sesi duymaz
+    if (MKIND.kind === 'blind') radius *= 1.7;
     if (this.mode === 'chase' && !force) return;
     if (!force && Math.hypot(x - this.x, z - this.z) > radius) return;
     if (!this.reachable(x, z, h, force ? 99 : Math.ceil(radius / 2.5) + 3)) return; // duvar arkasındaysa ulaşamaz
@@ -146,19 +150,25 @@ export class MonsterAI implements MonsterNet {
       const d = Math.hypot(dx, dz);
       if (d > 26) continue;
       const los = lineOfSight(this.x, this.z, p.x, p.z, w.doors);
-      if (los) {
+      const kind = MKIND.kind;
+      const dark = w.time < w.powerOutUntil;
+      if (los && kind !== 'blind') {
         const facing = (Math.sin(this.yaw) * dx + Math.cos(this.yaw) * dz) / (d || 1);
         let range = p.fl ? 15 : 8;
-        if (p.crouch) range *= 0.55;
-        let vis = d < 2.2 || (d < range && facing > 0.3);
-        if (p.fl && d < 12) {
+        if (kind === 'deaf') range = p.fl ? 24 : 13;      // gözleri çok keskin
+        if (dark && !p.fl) range *= 0.6;                  // elektrik kesikken fenersiz olan zor görünür
+        if (p.crouch) range *= kind === 'deaf' ? 0.7 : 0.55;
+        let vis = d < 2.2 || (d < range && facing > (kind === 'deaf' ? 0.05 : 0.3));
+        if (p.fl && d < (kind === 'deaf' ? 20 : 12)) {
           const lx = -Math.sin(p.yaw) * Math.cos(p.pitch), lz = -Math.cos(p.yaw) * Math.cos(p.pitch);
           if ((-dx * lx + -dz * lz) / (d || 1) > 0.97) vis = true;
         }
         if (vis && d < seenD) { seen = p; seenD = d; }
       }
-      if (p.moving) {
-        const hr = (p.run ? 12 : p.crouch ? 1.4 : 4.2) * (los ? 1 : 0.35);
+      if (kind === 'blind' && d < 1.4 && d < seenD) { seen = p; seenD = d; }   // kör: dokununca bulur
+      if (p.moving && kind !== 'deaf') {
+        const hm = kind === 'blind' ? 2 : 1;
+        const hr = (p.run ? 12 : p.crouch ? 1.4 : 4.2) * hm * (los ? 1 : kind === 'blind' ? 0.6 : 0.35);
         if (d < hr && d < heardD && this.reachable(p.x, p.z, h, Math.ceil(hr / 2.5) + 4)) { heard = p; heardD = d; }
       }
     }
@@ -166,10 +176,11 @@ export class MonsterAI implements MonsterNet {
     for (const p of alive) {
       if (!w.hidden[p.id]) { this.exposure.delete(p.id); continue; }
       const d = Math.hypot(p.x - this.x, p.z - this.z);
-      if (d < 3.3 && !p.holding) {
+      const kind = MKIND.kind;
+      if (kind !== 'deaf' && d < (kind === 'blind' ? 5 : 3.3) && !p.holding) {
         const e = (this.exposure.get(p.id) ?? 0) + dt;
         this.exposure.set(p.id, e);
-        if (e > 1.3) {
+        if (e > (kind === 'blind' ? 0.9 : 1.3)) {
           h.emit({ e: 'msg', text: `Nöbetçi dolabın kapağını söktü!`, tone: 'warn' });
           h.emit({ e: 'jumpscare', pid: p.id });
           h.down(p);
@@ -200,6 +211,7 @@ export class MonsterAI implements MonsterNet {
       case 'idle':
       case 'patrol':
         if (seen) { this.chaseId = seen.id; this.setMode('chase'); break; }
+        if (heard && MKIND.kind === 'blind' && heardD < 7) { this.chaseId = heard.id; this.lastSeen = { x: heard.x, z: heard.z }; this.setMode('chase'); break; }
         if (heard) { this.lastSeen = { x: heard.x, z: heard.z }; this.setMode('investigate', 12); if (!this.goTo(heard.x, heard.z, h)) this.setMode('patrol'); break; }
         if (this.path.length === 0) {
           if (this.mode === 'patrol' && this.modeTimer < -0.5 && roomAt(this.x, this.z)) { this.setMode('search', 3 + h.rand() * 4); break; }
@@ -231,9 +243,11 @@ export class MonsterAI implements MonsterNet {
           this.goTo(tgt.x, tgt.z, h); this.setMode('investigate', 8); this.goTo(this.lastSeen.x, this.lastSeen.z, h);
           break;
         }
-        const vis = seen?.id === tgt.id || (lineOfSight(this.x, this.z, tgt.x, tgt.z, w.doors) && Math.hypot(tgt.x - this.x, tgt.z - this.z) < 12);
+        const vis = MKIND.kind === 'blind'
+          ? (heard?.id === tgt.id || seen?.id === tgt.id || (tgt.moving && !tgt.crouch && Math.hypot(tgt.x - this.x, tgt.z - this.z) < 9))
+          : seen?.id === tgt.id || (lineOfSight(this.x, this.z, tgt.x, tgt.z, w.doors) && Math.hypot(tgt.x - this.x, tgt.z - this.z) < 12);
         if (vis) { this.lastSeen = { x: tgt.x, z: tgt.z }; this.lostTimer = 0; } else this.lostTimer += dt;
-        if (this.lostTimer > 3.5) { this.setMode('investigate', 10); this.goTo(this.lastSeen.x, this.lastSeen.z, h); break; }
+        if (this.lostTimer > (MKIND.kind === 'blind' ? 2.2 : 3.5)) { this.setMode('investigate', 10); this.goTo(this.lastSeen.x, this.lastSeen.z, h); break; }
         this.repath -= dt;
         if (this.repath <= 0) { this.goTo(this.lastSeen.x, this.lastSeen.z, h); this.repath = 0.5; }
         break;

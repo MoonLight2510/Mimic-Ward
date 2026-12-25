@@ -12,6 +12,7 @@ import { AccountPanel, useAccount } from './Account';
 import { setAccName } from '../net/account';
 import { ICONS, Icon } from './TouchControls';
 import { isTouchDevice } from '../game/Game';
+import { MONSTER_KINDS } from '../game/types';
 
 import { keyLabel, keysOf } from '../game/keys';
 import type { Settings as S2 } from '../game/Game';
@@ -128,6 +129,11 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
                 </div>
                 <button className="big-btn" disabled={!settings.name.trim()} onClick={go(() => onSolo(true))}><b>BOT İLE OYNA</b><small>Bot seni takip eder ve kurtarır</small></button>
                 <button className="big-btn" disabled={!settings.name.trim()} onClick={go(() => onSolo(false))}><b>YALNIZ OYNA</b><small>Sadece sen ve o</small></button>
+              </div>
+              <div className="mk-pick">
+                <span>Canavar (tek kişilik / bot · odada sen seçersin)</span>
+                <div>{MONSTER_KINDS.map(([k, name, ic]) => <button key={k} className={(settings.monster ?? 'normal') === k ? 'on' : ''} onClick={() => set('monster', k)}><i>{ic}</i>{name}</button>)}</div>
+                <small>{MONSTER_KINDS.find((m) => m[0] === (settings.monster ?? 'normal'))![3]}</small>
               </div>
               {busy && <div className="hint blink">Sinyal aranıyor...</div>}
             </div>

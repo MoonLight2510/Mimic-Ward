@@ -1,3 +1,5 @@
+import { Leaderboard } from './Leaderboard';
+import { badgeOf } from '../game/stats';
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { HudState } from '../game/Game';
 import { PLAYER_COLORS } from '../game/types';
@@ -287,6 +289,10 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
               <div className="ep-parts">{s.ended.score.parts.map(([k, v]) => <span key={k}>{k} +{v}</span>)}{s.ended.score.mul !== 1 && <span>Zorluk ×{s.ended.score.mul}</span>}</div>
             </div>
           )}
+          {s.ended.badges.length > 0 && (
+            <div className="end-badges"><small>YENİ ROZET</small>{s.ended.badges.map((b) => { const x = badgeOf(b); return x ? <span key={b} title={x.desc}><i>{x.icon}</i>{x.name}</span> : null; })}</div>
+          )}
+          <Leaderboard />
           <div className="menu-buttons">
             {s.ended.canRestart && onRetry ? <button className="primary" onClick={onRetry}>YENİ GECE</button> : <span className="hint">Oda sahibinin yeni geceyi başlatması bekleniyor...</span>}
             <button onClick={onExit}>ANA MENÜ</button>

@@ -1,11 +1,11 @@
 // Sunucu-otoriter simülasyon (oda sahibinin tarayıcısında çalışır)
 import { SEARCH_TIME, buildInteractables, type Interactable } from './interactables';
 import { CELL, ROOMS, VENTS, cellAt, cellCenter, findAll, isSolid, portalOf, roomAt, toCell } from './map';
-import { DIFF, MonsterAI } from './monster';
+import { DIFF, MKIND, MonsterAI } from './monster';
 import { bfs, lineOfSight } from './pathfinding';
 import { rng } from '../engine/textures';
 import { NOTES } from './story';
-import type { DeathVariant, Difficulty, GameEvent, ItemType, LobbyPlayer, PlayerNet, ToClient, ToHost, WorldState } from './types';
+import type { DeathVariant, Difficulty, GameEvent, ItemType, LobbyPlayer, MonsterKind, PlayerNet, ToClient, ToHost, WorldState } from './types';
 
 // zorluğa göre değişir (setDifficulty); canlı bağlama ile Game de güncel değeri görür
 export let BLEED_OUT = 30;   // yerde bu kadar saniye kaldırılmazsan ölürsün
@@ -28,7 +28,7 @@ export function initialWorld(nPlayers: number): WorldState {
     opened: {}, taken: {}, key: 0, crowbar: 0, sewerOpen: false, fuses: 0, fuel: 0, fuelPoured: 0, fusesInstalled: false, generator: false,
     gunOwner: '', ammo: 0, pills: 0, notes: [], hidden: {}, roomTimers, alarmRoom: '', alarmUntil: 0,
     cutter: 0, chainCut: false, gateOpenAt: 0,
-    stunUntil: 0, ended: null, time: 0,
+    stunUntil: 0, powerOutUntil: 0, monsterKind: 'normal', ended: null, time: 0,
   };
 }
 
@@ -45,9 +45,11 @@ export class HostSim {
   private snapTimer = 0;
   private spawns = findAll('S');
 
-  constructor(lobby: LobbyPlayer[], private out: (m: ToClient) => void, diff: Difficulty = 'normal') {
+  constructor(lobby: LobbyPlayer[], private out: (m: ToClient) => void, diff: Difficulty = 'normal', kind: MonsterKind = 'normal') {
     setDifficulty(diff);
+    MKIND.kind = kind;
     this.world = initialWorld(lobby.length);
+    this.world.monsterKind = kind;
     lobby.forEach((lp, i) => {
       const s = this.spawns[i % this.spawns.length];
       const c = cellCenter(s.cx, s.cz);
@@ -97,6 +99,7 @@ export class HostSim {
 
   private get list() { return [...this.players.values()]; }
   private lastJs = -99; private endAt = 0;
+  private nextOutage = 0; private powerWasOut = false; private thunderT = 8;
   emit(ev: GameEvent) { if (ev.e === 'jumpscare') this.lastJs = this.world.time; this.out({ t: 'ev', ev }); }
   private msg(text: string, tone: 'info' | 'warn' | 'radio' = 'info') { this.emit({ e: 'msg', text, tone }); }
   private mh() { return { players: this.list, world: this.world, emit: (e: GameEvent) => this.emit(e), down: (p: PlayerNet) => this.down(p), rand: this.rand }; }
@@ -377,6 +380,24 @@ export class HostSim {
         w.ended = { reason: esc.length ? 'escape' : 'wipe', escaped: esc, left: list.filter((p) => !p.escaped).map((p) => p.id), time: w.time, variant };
         w.stage = 5;
         list.forEach((p) => { if (!p.escaped) p.dead = true; });
+      }
+      // elektrik kesintisi: sigorta aşamasından sonra arada bir 18-28 sn karanlık
+      if (w.stage >= 2) {
+        if (!this.nextOutage) this.nextOutage = w.time + 70 + this.rand() * 60;
+        if (w.time >= this.nextOutage && w.time >= w.powerOutUntil) {
+          w.powerOutUntil = w.time + 18 + this.rand() * 10;
+          this.nextOutage = w.powerOutUntil + 100 + this.rand() * 70;
+          this.emit({ e: 'power', on: false });
+          this.msg('ELEKTRİK KESİLDİ! Fenerine güven... ve sessiz ol.', 'warn');
+          this.powerWasOut = true;
+        }
+      }
+      if (this.powerWasOut && w.time >= w.powerOutUntil) { this.powerWasOut = false; this.emit({ e: 'power', on: true }); this.msg('Işıklar titreyerek geri geldi.'); }
+      // fırtına: yıldırım (herkes aynı anda görür)
+      this.thunderT -= dt;
+      if (this.thunderT <= 0) {
+        this.thunderT = 14 + this.rand() * 26;
+        this.emit({ e: 'thunder', power: 0.5 + this.rand() * 0.5, delay: 0.3 + this.rand() * 2.2 });
       }
       this.updateBots(dt);
       this.monster.update(dt, this.mh());

@@ -853,3 +853,48 @@ html, body { overscroll-behavior: none; }
 .ck-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.75) 100%); }
 .ck-card .ck-name, .ck-card .ck-price, .ck-card .ck-check, .ck-card .ck-lockv { z-index: 2; }
 .ck-card.lock img { filter: brightness(0.3) grayscale(1) blur(1px); }
+
+/* canavar seçimi */
+.lb-mk, .mk-pick > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.lb-mk button, .mk-pick button { display: flex; align-items: center; gap: 6px; padding: 7px 11px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); color: #c9ccc6; font: 600 13px var(--ui); cursor: pointer; }
+.lb-mk button i, .mk-pick button i { font-style: normal; }
+.lb-mk button.on, .mk-pick button.on { background: #8e1512; border-color: #ff4a3a; color: #fff; }
+.lb-mk button:disabled:not(.on) { opacity: 0.45; cursor: default; }
+.mk-pick { margin-top: 14px; display: flex; flex-direction: column; gap: 7px; }
+.mk-pick > span { font-size: 12px; color: var(--dim); }
+.mk-pick small { color: #b9bcb6; font-size: 12.5px; line-height: 1.45; }
+
+/* gece sonu: rozetler + sıralama tablosu */
+.center-overlay.ending { overflow-y: auto; max-height: 100%; }
+.end-badges { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; margin: 10px 0 4px; }
+.end-badges small { width: 100%; text-align: center; color: #f0c040; letter-spacing: 0.2em; font-size: 11px; }
+.end-badges span { display: inline-flex; gap: 6px; align-items: center; padding: 6px 12px; border-radius: 20px; background: linear-gradient(180deg, rgba(240,192,64,0.25), rgba(240,192,64,0.08)); border: 1px solid rgba(240,192,64,0.6); color: #ffe7a8; font: 700 13px var(--ui); animation: badgePop 0.5s both; }
+.end-badges i { font-style: normal; }
+@keyframes badgePop { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.lbd { width: min(520px, 92vw); margin: 12px auto 6px; background: rgba(10,10,12,0.75); border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; padding: 12px 14px; text-align: left; }
+.lbd-tabs { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 8px; }
+.lbd-tabs button { padding: 6px 10px; border-radius: 6px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #bbb; font: 600 12px var(--ui); cursor: pointer; }
+.lbd-tabs button.on { background: #8e1512; border-color: #ff4a3a; color: #fff; }
+.lbd-row { display: grid; grid-template-columns: 28px 1fr auto auto; gap: 8px; align-items: center; padding: 5px 6px; border-radius: 6px; font-size: 13.5px; }
+.lbd-row:nth-child(odd) { background: rgba(255,255,255,0.03); }
+.lbd-row.me { background: rgba(200,34,31,0.22); outline: 1px solid rgba(255,74,58,0.5); }
+.lbd-row b { color: #f0c040; font-size: 15px; text-align: right; min-width: 34px; }
+.lbd-row .rk { color: #888; font-weight: 700; text-align: center; } .lbd-row .rk.t1 { color: #ffd04a; } .lbd-row .rk.t2 { color: #d0d4d8; } .lbd-row .rk.t3 { color: #d08a4a; }
+.lbd-row .bd { font-size: 13px; letter-spacing: 1px; opacity: 0.9; }
+.lbd-note { color: #9a9e98; font-size: 12px; padding: 6px 2px; }
+.lbd-mine { margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.08); color: #c9ccc6; font-size: 12.5px; display: flex; gap: 12px; flex-wrap: wrap; }
+.lbd-mine b { color: #fff; }
+
+.acc-badges { display: flex; flex-wrap: wrap; gap: 5px; }
+.acc-badges span { display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border-radius: 14px; font-size: 11.5px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); color: #666; filter: grayscale(1); }
+.acc-badges span.on { color: #ffe7a8; border-color: rgba(240,192,64,0.6); background: rgba(240,192,64,0.12); filter: none; }
+.acc-badges i { font-style: normal; }
+.acc .lbd { width: auto; margin: 0; }
+
+/* jumpscare: nabız gibi atan kırmızı kenar + pençe izleri */
+.js-overlay { animation: jsPulse 0.18s steps(2) infinite; }
+@keyframes jsPulse { 0% { opacity: 1; } 50% { opacity: 0.55; } }
+.js-blood { background-image:
+  linear-gradient(115deg, transparent 47%, rgba(120,0,0,0.75) 48%, rgba(60,0,0,0.9) 49.2%, transparent 50.5%),
+  linear-gradient(110deg, transparent 54%, rgba(120,0,0,0.7) 55%, rgba(60,0,0,0.9) 56%, transparent 57.2%),
+  linear-gradient(118deg, transparent 61%, rgba(120,0,0,0.65) 62%, rgba(60,0,0,0.85) 63%, transparent 64%); }

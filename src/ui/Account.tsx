@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { errText, onAccount, resetPassword, signInEmail, signInGoogle, signOutAcc, signUpEmail, type Account } from '../net/account';
 import { levelOf, loadProfile } from '../game/profile';
+import { BADGES, loadStats } from '../game/stats';
+import { Leaderboard } from './Leaderboard';
 
 export function useAccount() {
   const [a, setA] = useState<Account | null>(null);
@@ -37,6 +39,8 @@ export function AccountPanel({ onGuest, onDone }: { onGuest: () => void; onDone:
           <div><b>{acc.name || 'İsimsiz'}</b><small>{acc.email}</small><small>{acc.provider === 'google.com' ? 'Google hesabı' : 'E-posta hesabı'}</small></div>
         </div>
         <div className="acc-stats"><div><b>{levelOf(p.total)}</b><small>Seviye</small></div><div><b>{p.points}</b><small>Mimic puanı</small></div><div><b>{p.owned.length - 3}</b><small>Kozmetik</small></div></div>
+        <div className="acc-badges">{BADGES.map((b) => { const has = loadStats().badges.includes(b.id); return <span key={b.id} className={has ? 'on' : ''} title={`${b.name} — ${b.desc}`}><i>{b.icon}</i>{b.name}</span>; })}</div>
+        <Leaderboard />
         <p className="acc-note">✓ İlerlemen buluta kaydediliyor. Başka cihazda aynı hesapla girersen puanların ve kıyafetlerin gelir.</p>
         <button className="big-btn" onClick={() => void signOutAcc()}><b>ÇIKIŞ YAP</b></button>
       </div>

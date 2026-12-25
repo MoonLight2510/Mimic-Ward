@@ -57,13 +57,23 @@ export interface WorldState {
   chainCut: boolean;
   gateOpenAt: number;          // ana kapı motoru bitince açılır
   stunUntil: number;
+  /** elektrik kesintisi bu zamana kadar sürer */
+  powerOutUntil: number;
+  monsterKind: MonsterKind;
   ended: null | { reason: 'escape' | 'wipe'; escaped: string[]; left: string[]; time: number; variant?: DeathVariant };
   time: number;
 }
 
 export interface LobbyPlayer { id: string; name: string; color: number; char: number; bot?: boolean; ready?: boolean; outfit?: string }
 export type Difficulty = 'easy' | 'normal' | 'hard';
-export interface RoomInfo { name: string; diff: Difficulty }
+/** canavar türü: dengeli · sağır ama keskin gözlü · kör ama keskin kulaklı */
+export type MonsterKind = 'normal' | 'deaf' | 'blind';
+export interface RoomInfo { name: string; diff: Difficulty; monster?: MonsterKind }
+export const MONSTER_KINDS: [MonsterKind, string, string, string][] = [
+  ['normal', 'Nöbetçi', '👁👂', 'Dengeli: görür ve duyar.'],
+  ['deaf', 'Sağır Gözcü', '👁', 'Hiçbir sesi duymaz ama çok uzağı, karanlıkta bile görür. Fenerini kapat, gölgede kal. Dolapta nefes tutmana gerek yok.'],
+  ['blind', 'Kör Dinleyici', '👂', 'Hiç göremez ama adımını, nefesini ve sesini duvar arkasından duyar. Koşma, konuşma; çömelip yavaş yürü.'],
+];
 export interface ChatMsg { id: string; name: string; color: number; text: string; sys?: boolean }
 
 export type GameEvent =
@@ -85,7 +95,9 @@ export type GameEvent =
   | { e: 'died'; pid: string }
   | { e: 'escaped'; pid: string }
   | { e: 'vent'; pid: string; x: number; z: number; yaw: number }
-  | { e: 'gate'; x: number; z: number };
+  | { e: 'gate'; x: number; z: number }
+  | { e: 'power'; on: boolean }
+  | { e: 'thunder'; power: number; delay: number };
 
 export type ToHost =
   | { t: 'hello'; name: string; char: number; outfit?: string }

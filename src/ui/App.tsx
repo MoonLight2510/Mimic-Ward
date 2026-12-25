@@ -89,7 +89,7 @@ function AppInner() {
     try {
       const id = await net.open(code);
       const voice = await setupVoice(net, settings.mic);
-      const room: RoomInfo = { name: `${settings.name}'in Odası`, diff: 'normal' };
+      const room: RoomInfo = { name: `${settings.name}'in Odası`, diff: 'normal', monster: settings.monster ?? 'normal' };
       const s: Session = { role: 'host', code, myId: id, players: [{ id, name: settings.name, color: 0, char: settings.char, outfit: equippedOutfit(settings.char) }], net, voice, room, chat: [sysMsg(`Oda kuruldu. Kod: ${code}`)] };
       net.onMessage = (from, m) => {
         const cur = sessRef.current; if (!cur) return;
@@ -184,7 +184,7 @@ function AppInner() {
   function solo(withBot: boolean) {
     const players: LobbyPlayer[] = [{ id: 'me', name: settings.name, color: 0, char: settings.char, outfit: equippedOutfit(settings.char) }];
     if (withBot) players.push({ id: 'bot-1', name: botName((settings.char + 1) % 4), color: 1, char: (settings.char + 1) % 4, bot: true });
-    setSession({ role: 'solo', code: 'SOLO', myId: 'me', players, net: null, voice: null });
+    setSession({ role: 'solo', code: 'SOLO', myId: 'me', players, net: null, voice: null, room: { name: '', diff: 'normal', monster: settings.monster ?? 'normal' } });
     setGameKey((k) => k + 1);
     setScreen('game');
   }

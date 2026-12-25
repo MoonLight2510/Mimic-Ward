@@ -78,15 +78,16 @@ async function pull(u: User): Promise<Account> {
   }
   const d = snap.data() as Partial<Profile> & { name?: string };
   // buluttaki puan esas; cihazda misafirken alınan kozmetikler kaybolmasın
+  const lv0 = Number((d as { level?: number }).level ?? 0);
   const merged: Profile = {
-    points: Math.max(d.points ?? 0, 0), total: Math.max(d.total ?? 0, 0),
+    points: Math.max(d.points ?? 0, 0), total: Math.max(d.total ?? 0, lv0 > 1 ? (lv0 - 1) * 100 : 0),
     owned: [...new Set([...(d.owned ?? []), ...local.owned])],
     equipped: { ...local.equipped, ...(d.equipped ?? {}) },
   };
   pulling = true;
   localStorage.setItem('mw-profile-v2', JSON.stringify(merged)); window.dispatchEvent(new Event('mw-profile'));
   pulling = false;
-  void F.updateDoc(ref, { lastSeen: F.serverTimestamp(), logins: F.increment(1), owned: merged.owned });
+  void F.updateDoc(ref, { lastSeen: F.serverTimestamp(), logins: F.increment(1), owned: merged.owned, total: merged.total, level: levelOf(merged.total) });
   return toAcc(u, d.name);
 }
 
@@ -98,13 +99,19 @@ async function live(uid: string) {
     if (!snap.exists() || snap.metadata.hasPendingWrites) return;
     const d = snap.data() as Partial<Profile> & { name?: string };
     const l = loadProfile();
-    const pts = Number(d.points ?? l.points), tot = Number(d.total ?? l.total);
+    const pts = Number(d.points ?? l.points);
+    let tot = Number(d.total ?? l.total);
+    // seviye elle yükseltildiyse toplam puanı o seviyeye çek (seviye = toplam/100 + 1)
+    const lv = Number((d as { level?: number }).level ?? 0);
+    if (lv > levelOf(tot)) tot = (lv - 1) * 100;
+    const lvFix = lv !== levelOf(tot);
     const owned = [...new Set([...(d.owned ?? []), ...l.owned])];
-    if (pts === l.points && tot === l.total && owned.length === l.owned.length) return;
+    if (pts === l.points && tot === l.total && owned.length === l.owned.length && !lvFix) return;
     pulling = true;
     localStorage.setItem('mw-profile-v2', JSON.stringify({ ...l, points: Math.max(0, Math.round(pts)), total: Math.max(0, Math.round(tot)), owned }));
     window.dispatchEvent(new Event('mw-profile'));
     pulling = false;
+    if (lvFix || tot !== Number(d.total)) void F.updateDoc(snap.ref, { total: Math.round(tot), level: levelOf(tot) }).catch(() => {});
     if (current && d.name && d.name !== current.name) { current = { ...current, name: d.name }; emit(); }
   }, (e) => console.warn('Canlı profil dinlenemedi', e));
 }

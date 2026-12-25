@@ -19,6 +19,8 @@ export function AccountPanel({ onGuest, onDone }: { onGuest: () => void; onDone:
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => { const f = () => tick((n) => n + 1); window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f); }, []);
 
   const run = (f: () => Promise<void>) => async () => {
     setErr(''); setMsg(''); setBusy(true);

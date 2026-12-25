@@ -2,7 +2,7 @@
 // Bu yapılandırma herkese açıktır; veriyi koruyan Firestore güvenlik kurallarıdır (firestore.rules).
 import type { Auth, User } from 'firebase/auth';
 import type { Firestore } from 'firebase/firestore';
-import { loadProfile, type Profile } from '../game/profile';
+import { levelOf, loadProfile, type Profile } from '../game/profile';
 
 const CONFIG = {
   apiKey: 'AIzaSyCUuwcohVurNCsAb87YLtYf10B1y0uCnlA',
@@ -45,10 +45,12 @@ export function startAccount() {
 async function watch() {
   const { auth, A } = await load();
   A.onAuthStateChanged(auth, async (u) => {
+    unlive?.(); unlive = null;
     if (!u) { current = null; localStorage.removeItem('mw-acc'); emit(); return; }
     localStorage.setItem('mw-acc', '1');
     try { current = await pull(u); } catch (e) { console.warn('Profil alınamadı', e); current = toAcc(u); }
     emit();
+    void live(u.uid);
   });
 }
 let watching = false;
@@ -68,7 +70,7 @@ async function pull(u: User): Promise<Account> {
     const name = (p.name || u.displayName || '').slice(0, 18);
     await F.setDoc(ref, {
       name, email: u.email ?? '', provider: u.providerData[0]?.providerId ?? 'password', marketing: !!p.marketing,
-      points: local.points, total: local.total, owned: local.owned, equipped: local.equipped,
+      points: local.points, total: local.total, level: levelOf(local.total), owned: local.owned, equipped: local.equipped,
       createdAt: F.serverTimestamp(), lastSeen: F.serverTimestamp(), logins: 1,
     });
     pendingSignup = null;
@@ -88,6 +90,25 @@ async function pull(u: User): Promise<Account> {
   return toAcc(u, d.name);
 }
 
+let unlive: (() => void) | null = null;
+/** veritabanında elle yapılan değişiklikleri (ör. puan hediyesi) oyun açıkken anında al */
+async function live(uid: string) {
+  const { db, F } = await load();
+  unlive = F.onSnapshot(F.doc(db, 'users', uid), (snap) => {
+    if (!snap.exists() || snap.metadata.hasPendingWrites) return;
+    const d = snap.data() as Partial<Profile> & { name?: string };
+    const l = loadProfile();
+    const pts = Number(d.points ?? l.points), tot = Number(d.total ?? l.total);
+    const owned = [...new Set([...(d.owned ?? []), ...l.owned])];
+    if (pts === l.points && tot === l.total && owned.length === l.owned.length) return;
+    pulling = true;
+    localStorage.setItem('mw-profile-v2', JSON.stringify({ ...l, points: Math.max(0, Math.round(pts)), total: Math.max(0, Math.round(tot)), owned }));
+    window.dispatchEvent(new Event('mw-profile'));
+    pulling = false;
+    if (current && d.name && d.name !== current.name) { current = { ...current, name: d.name }; emit(); }
+  }, (e) => console.warn('Canlı profil dinlenemedi', e));
+}
+
 // profil değişince buluta yaz (puan kazanma, satın alma, kuşanma)
 let timer = 0;
 window.addEventListener('mw-profile', () => {
@@ -96,7 +117,7 @@ window.addEventListener('mw-profile', () => {
   timer = window.setTimeout(async () => {
     if (!current) return;
     const { db, F } = await load(); const p = loadProfile();
-    try { await F.updateDoc(F.doc(db, 'users', current.uid), { points: p.points, total: p.total, owned: p.owned, equipped: p.equipped, lastSeen: F.serverTimestamp() }); }
+    try { await F.updateDoc(F.doc(db, 'users', current.uid), { points: p.points, total: p.total, owned: p.owned, equipped: p.equipped, level: levelOf(p.total), lastSeen: F.serverTimestamp() }); }
     catch (e) { console.warn('Profil kaydedilemedi', e); }
   }, 800);
 });

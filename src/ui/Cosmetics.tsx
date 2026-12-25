@@ -30,6 +30,7 @@ function Portrait({ char, enc }: { char: number; enc: string }) {
 /** Kozmetik ekranı (referans: sol karakterler · orta ızgara · sağ büyük önizleme + bilgi) */
 export function Cosmetics({ char, onChar, onClose, name, onNav }: { char: number; onChar: (id: number) => void; onClose: () => void; name: string; onNav: (p: 'play' | 'settings') => void }) {
   const [prof, setProf] = useState<Profile>(loadProfile);
+  useEffect(() => { const f = () => setProf(loadProfile()); window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f); }, []);
   const [slot, setSlot] = useState<Slot>('outfit');
   const eq = (c: number): Loadout => ({ ...DEFAULTS, ...(prof.equipped[c] ?? {}) });
   const [sel, setSel] = useState<string>(eq(char).outfit);

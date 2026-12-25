@@ -78,9 +78,8 @@ async function pull(u: User): Promise<Account> {
   }
   const d = snap.data() as Partial<Profile> & { name?: string };
   // buluttaki puan esas; cihazda misafirken alınan kozmetikler kaybolmasın
-  const lv0 = Number((d as { level?: number }).level ?? 0);
   const merged: Profile = {
-    points: Math.max(d.points ?? 0, 0), total: Math.max(d.total ?? 0, lv0 > 1 ? (lv0 - 1) * 100 : 0),
+    points: Math.max(d.points ?? 0, 0), total: resolveTotal(d as { total?: number; level?: number }, local.total),
     owned: [...new Set([...(d.owned ?? []), ...local.owned])],
     equipped: { ...local.equipped, ...(d.equipped ?? {}) },
   };
@@ -89,6 +88,14 @@ async function pull(u: User): Promise<Account> {
   pulling = false;
   void F.updateDoc(ref, { lastSeen: F.serverTimestamp(), logins: F.increment(1), owned: merged.owned, total: merged.total, level: levelOf(merged.total) });
   return toAcc(u, d.name);
+}
+
+/** seviye mi elle değişti, toplam mı? toplam bu cihazdakiyle aynıysa ve seviye uymuyorsa seviye değiştirilmiştir */
+function resolveTotal(d: { total?: number; level?: number }, localTotal: number) {
+  const tot = Math.max(0, Math.round(Number(d.total ?? localTotal)));
+  const lv = Math.round(Number(d.level ?? 0));
+  if (lv >= 1 && lv !== levelOf(tot) && tot === localTotal) return (lv - 1) * 100 + (tot % 100);
+  return tot;
 }
 
 let unlive: (() => void) | null = null;
@@ -100,11 +107,8 @@ async function live(uid: string) {
     const d = snap.data() as Partial<Profile> & { name?: string };
     const l = loadProfile();
     const pts = Number(d.points ?? l.points);
-    let tot = Number(d.total ?? l.total);
-    // seviye elle yükseltildiyse toplam puanı o seviyeye çek (seviye = toplam/100 + 1)
-    const lv = Number((d as { level?: number }).level ?? 0);
-    if (lv > levelOf(tot)) tot = (lv - 1) * 100;
-    const lvFix = lv !== levelOf(tot);
+    const tot = resolveTotal(d as { total?: number; level?: number }, l.total);
+    const lvFix = Number((d as { level?: number }).level ?? 0) !== levelOf(tot);
     const owned = [...new Set([...(d.owned ?? []), ...l.owned])];
     if (pts === l.points && tot === l.total && owned.length === l.owned.length && !lvFix) return;
     pulling = true;

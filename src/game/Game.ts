@@ -64,7 +64,7 @@ export interface HudState {
   fear: number;
   sanity: number;
   charName: string;
-  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[]; cutter: number; key: number };
+  inv: { fuses: number; fuel: number; fuelPoured: number; ammo: number; gun: boolean; pills: number; notes: number[]; cutter: number; key: number; crowbar: number };
   room: { name: string; time: number; max: number } | null;
   alarm: boolean;
   hidden: { breath: number; holding: boolean; danger: number } | null;
@@ -80,7 +80,7 @@ export type Action = 'interact' | 'flash' | 'shoot' | 'crouch' | 'charge' | 'jou
 
 const EYE = 1.62, CROUCH_EYE = 1.0, RADIUS = 0.3;
 const ITEM_LABEL: Record<string, string> = {
-  flashlight: 'El feneri', key: 'Güvenlik anahtarı', cutter: 'Zincir makası', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
+  flashlight: 'El feneri', crowbar: 'Levye', key: 'Güvenlik anahtarı', cutter: 'Zincir makası', fuse: 'Sigorta', fuel: 'Benzin bidonu', gun: 'Kurusıkı tabanca', ammo: 'Kurusıkı fişeği ×2', battery: 'Pil', pill: 'Sakinleştirici', note: 'Not', '': 'Boş...',
 };
 
 interface TutStep { text: string; keys: string[]; done: (g: Game) => boolean; maxTime?: number }
@@ -169,6 +169,7 @@ export class Game {
   private lightPool: THREE.PointLight[] = [];
   /** telefon / düşük ayar: ağır efektler kapalı */
   private lowGfx = false;
+  private stairFade = 0; private baseK = 0; private hemi: THREE.HemisphereLight | null = null; private amb: THREE.AmbientLight | null = null; private fogBase = 0.05;
   private itemMeshes = new Map<string, THREE.Object3D>();
   /**
    * Telefon: bina yüzeyleri fiziksel (Standard) yerine Lambert malzemeye geçer — piksel başına
@@ -260,8 +261,9 @@ export class Game {
     this.scene.fog = new THREE.FogExp2('#090b0c', 0.05 / Math.max(0.6, settings.brightness));
     this.camera = new THREE.PerspectiveCamera(72, container.clientWidth / container.clientHeight, 0.02, 120);
     this.scene.add(this.camera);
-    this.scene.add(new THREE.HemisphereLight('#7d8f96', '#2a2420', 0.3 * settings.brightness));
-    this.scene.add(new THREE.AmbientLight('#a0b0b0', 0.07 * settings.brightness));
+    this.hemi = new THREE.HemisphereLight('#7d8f96', '#2a2420', 0.3 * settings.brightness); this.scene.add(this.hemi);
+    this.amb = new THREE.AmbientLight('#a0b0b0', 0.07 * settings.brightness); this.scene.add(this.amb);
+    this.fogBase = (this.scene.fog as THREE.FogExp2).density;
     // hafif ortam yansıması: ıslak zemin, ten ve metal daha gerçekçi parlar
     if (!this.lowGfx) {
       const pm = new THREE.PMREMGenerator(this.renderer);
@@ -429,6 +431,14 @@ export class Game {
       case 'escaped':
         if (ev.pid === this.myId) { this.escaped = true; a.outdoor(); this.pushMsg('Dışarıdasın! Soğuk hava... Diğerlerini bekle.', 'info', 7); }
         break;
+      case 'stairs':
+        if (ev.pid === this.myId) {
+          this.leaveHide();
+          this.stairFade = 1; this.pos.set(ev.x, 0, ev.z); this.yaw = ev.yaw; this.pitch = 0;
+          for (let i = 0; i < 6; i++) setTimeout(() => a.footstep(false, false), 90 + i * 140);
+          if (ev.down) this.pushMsg('Bodrum. Rutubet ve çürük et kokusu. Fenerin olmadan hiçbir şey göremezsin.', 'warn', 6);
+        }
+        break;
       case 'vent':
         if (ev.pid === this.myId && !this.vent) { this.vent = { t: 0, to: { x: ev.x, z: ev.z, yaw: ev.yaw }, done: false }; this.flOn = false; a.ventCrawl(); }
         break;
@@ -449,6 +459,8 @@ export class Game {
           if (l) this.lockerAnim.set(l.id, performance.now() + 700);
         } else if (ev.s === 'open') a.drawer(ev.x, ev.z, false);
         else if (ev.s === 'vent') a.vent(ev.x, ev.z);
+        else if (ev.s === 'stairs') { a.creak(ev.x, ev.z); a.monsterStep(ev.x, ev.z, 0.6); }
+        else if (ev.s === 'grate') { a.metalBang(ev.x, ev.z); a.chainCut(ev.x, ev.z); this.shake = 0.3; }
         else if (ev.s === 'chain') a.chains(ev.x, ev.z);
         break;
       case 'mimic': {
@@ -489,6 +501,7 @@ export class Game {
         if (ev.item === 'flashlight') this.pushMsg('El fenerini buldun. [F] ile aç.', 'info', 5);
         if (ev.item === 'note' && ev.note !== undefined) { const n = NOTES[ev.note]; this.noteOpen = { title: this.nameStr(n.title), body: this.nameStr(n.body) }; this.sanity -= 3; }
         if (ev.item === 'pill') this.pushMsg('Sakinleştirici aldın. [H] ile kullan — aklını toparlar.', 'info', 5);
+        if (ev.item === 'crowbar') this.pushMsg('Levye! Jeneratör çalışınca bodrumdaki kanalizasyon ızgarasını sökebilirsin — ikinci kaçış yolu.', 'warn', 8);
         if (ev.item === 'key') this.pushMsg('Güvenlik odasının anahtarı. Güvenlik odası ana koridorda — kurusıkı orada.', 'warn', 7);
         if (ev.item === 'gun') this.pushMsg('Kurusıkı! [G] / sağ tık ile ateş et — Nöbetçi\'yi 18 sn bayıltır. Iskalarsan O gelir.', 'warn', 8);
         break;
@@ -644,6 +657,7 @@ export class Game {
     if (t.kind === 'revive') return 3 * this.ch.revive;
     const it = t.it!;
     if (it.kind === 'generator' && this.world.fuelPoured >= 2) return 2.2;
+    if (it.kind === 'grate' && !this.world.sewerOpen && this.world.crowbar > 0 && this.world.stage >= 4) return 3.5;
     return 0;
   }
 
@@ -724,7 +738,8 @@ export class Game {
     }
     if (w.stage === 4) {
       const g = it('gate');
-      if (!w.chainCut && w.cutter <= 0) return { title: 'Zincir makasını bul', hint: 'Doğu kanadı: Röntgen, Çamaşırhane, Şapel ya da Müdüriyet. Havalandırmalar odaları birbirine bağlar.', target: null };
+      if (w.sewerOpen) { const gi = it('grate'); return { title: 'Kanalizasyondan kaç!', hint: 'Bodrum — kanalizasyon odasındaki açık ızgara.', target: gi ? T(gi, 'KANALİZASYON') : null }; }
+      if (!w.chainCut && w.cutter <= 0) return { title: 'Bir kaçış yolu bul', hint: 'Ya doğu kanadında zincir makasını bul (ana kapı) ya da bodrumda levye bulup kanalizasyon ızgarasını sök.', target: null };
       if (!w.chainCut) return { title: 'Ana kapının zincirini kes', hint: 'Giriş holündeki kapı motoru. Basılı tut — bütün bina duyar!', target: T(g, 'ANA KAPI') };
       const c = cellCenter(44, 19);
       if (!w.doors['5']) return { title: `Kapı açılıyor... (${Math.ceil(Math.max(0, w.gateOpenAt - w.time))} sn)`, hint: 'O sizi avlıyor. Saklan, kaç, kurusıkıyı kullan. Düşeni kaldır.', target: { x: g.x, y: 1.4, z: g.z, label: 'ANA KAPI' } };
@@ -798,6 +813,13 @@ export class Game {
     this.sim?.tick(dt);
     this.update(dt, t);
     this.cullFar(dt);
+    // bodrum: neredeyse zifiri karanlık, yoğun sis; merdivende kararma
+    const inB = this.camera.position.z > 25 * CELL ? 1 : 0;
+    this.baseK += (inB - this.baseK) * Math.min(1, dt * 3);
+    if (this.hemi) this.hemi.intensity = 0.3 * this.settings.brightness * (1 - this.baseK * 0.85);
+    if (this.amb) this.amb.intensity = 0.07 * this.settings.brightness * (1 - this.baseK * 0.8);
+    (this.scene.fog as THREE.FogExp2).density = this.fogBase * (1 + this.baseK * 0.9);
+    if (this.stairFade > 0) { this.stairFade = Math.max(0, this.stairFade - dt * 1.3); if (!this.cine && !this.js) this.fx.set('uBlack', this.stairFade); }
     this.updateVoice(dt);
     this.fx.render();
   };
@@ -1626,7 +1648,7 @@ export class Game {
       fear: this.fear,
       sanity: this.sanity,
       charName: this.lobby.find((p) => p.id === this.myId)?.name ?? this.ch.name,
-      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes], cutter: w.cutter, key: w.key },
+      inv: { fuses: w.fuses, fuel: w.fuel, fuelPoured: w.fuelPoured, ammo: w.ammo, gun: w.gunOwner === this.myId, pills: w.pills, notes: [...w.notes], cutter: w.cutter, key: w.key, crowbar: w.crowbar },
       room: room?.timed && !inCine ? { name: room.name, time: w.roomTimers[room.id] ?? 35, max: 35 } : null,
       alarm: now < this.alarmUntilLocal && room?.id === this.alarmRoomLocal,
       hidden: this.hiddenIn ? { breath: this.breath, holding: this.holding, danger } : null,

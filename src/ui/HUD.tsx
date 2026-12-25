@@ -26,13 +26,14 @@ const X = {
   pin: <><path d="M12 21s-6-5.5-6-11a6 6 0 0 1 12 0c0 5.5-6 11-6 11z" /><circle cx="12" cy="10" r="2.2" /></>,
   heart: <path d="M12 20s-7-4.5-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.5-7 10-7 10z" />,
   cutter: <><circle cx="7" cy="18" r="3" /><circle cx="17" cy="18" r="3" /><path d="M9 16L15 4M15 16L9 4" /></>,
+  crowbar: <path d="M5 20L18 7M18 7l2-3M18 7l-3-1" />,
   key: <><circle cx="8" cy="8" r="4" /><path d="M11 11l9 9M16 16l2-2M18 18l2-2" /></>,
   gate: <><path d="M4 21V5h16v16M8 5v16M12 5v16M16 5v16" /><path d="M4 12h16" /></>,
   empty: <><circle cx="12" cy="12" r="8" /><path d="M7 17L17 7" /></>,
   elevator: <><rect x="5" y="3" width="14" height="18" rx="1.5" /><path d="M12 3v18M9 9l-1.5 2h3zM15 15l1.5-2h-3z" /></>,
 };
 const ITEM_ICON: Record<string, ReactElement> = {
-  flashlight: ICONS.torch, key: X.key, cutter: X.cutter, fuse: X.fuse, fuel: X.fuel, gun: ICONS.gun, ammo: ICONS.gun, battery: X.battery, pill: ICONS.pill, note: X.note, '': X.empty,
+  flashlight: ICONS.torch, crowbar: X.crowbar, key: X.key, cutter: X.cutter, fuse: X.fuse, fuel: X.fuel, gun: ICONS.gun, ammo: ICONS.gun, battery: X.battery, pill: ICONS.pill, note: X.note, '': X.empty,
 };
 const MOBILE_KEY: Record<string, string> = { E: '✋', F: 'FENER', 'BOŞLUK': 'NEFES', SHIFT: 'joystick ileri', C: 'ÇÖMEL', FARE: 'sağ tarafı kaydır', W: 'sol joystick', A: '', S: '', D: '', '⏱': '⏱' };
 
@@ -166,6 +167,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
             {s.stage >= 2 && s.stage < 4 && <span className={s.inv.fuel ? 'has' : ''}><Icon d={X.fuel} />{s.inv.fuel}{s.stage >= 3 ? `·${s.inv.fuelPoured}/2` : ''}</span>}
             {s.stage >= 4 && <span className={s.inv.cutter ? 'has' : ''}><Icon d={X.cutter} />{s.inv.cutter}</span>}
             {s.inv.key > 0 && <span className="has"><Icon d={X.key} />{s.inv.key}</span>}
+            {s.inv.crowbar > 0 && <span className="has"><Icon d={X.crowbar} />{s.inv.crowbar}</span>}
           </div>
         )}
         <div className="h-feed">
@@ -206,6 +208,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
           {s.stage < 4 && <span className={s.inv.fuses ? 'has' : ''} title="Sigorta"><Icon d={X.fuse} />{s.inv.fuses}/3</span>}
           {s.stage >= 4 && <span className={s.inv.cutter ? 'has' : ''} title="Zincir makası"><Icon d={X.cutter} />{s.inv.cutter}</span>}
           {s.inv.key > 0 && <span className="has" title="Güvenlik anahtarı"><Icon d={X.key} />{s.inv.key}</span>}
+          {s.inv.crowbar > 0 && <span className="has" title="Levye"><Icon d={X.crowbar} />{s.inv.crowbar}</span>}
           {s.stage >= 2 && <span className={s.inv.fuel ? 'has' : ''} title="Benzin"><Icon d={X.fuel} />{s.inv.fuel}{s.stage >= 3 ? ` · ${s.inv.fuelPoured}/2` : ''}</span>}
           {s.inv.gun && <span className="has gun" title="Kurusıkı (G)"><Icon d={ICONS.gun} />{s.inv.ammo}</span>}
           {s.inv.pills > 0 && <span className="has" title="Sakinleştirici (H)"><Icon d={ICONS.pill} />{s.inv.pills}</span>}

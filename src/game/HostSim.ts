@@ -1,6 +1,6 @@
 // Sunucu-otoriter simülasyon (oda sahibinin tarayıcısında çalışır)
 import { SEARCH_TIME, buildInteractables, type Interactable } from './interactables';
-import { CELL, ROOMS, VENTS, cellAt, cellCenter, findAll, isSolid, roomAt, toCell } from './map';
+import { CELL, ROOMS, VENTS, cellAt, cellCenter, findAll, isSolid, portalOf, roomAt, toCell } from './map';
 import { DIFF, MonsterAI } from './monster';
 import { bfs, lineOfSight } from './pathfinding';
 import { rng } from '../engine/textures';
@@ -25,7 +25,7 @@ export function initialWorld(nPlayers: number): WorldState {
   ROOMS.filter((r) => r.timed).forEach((r) => (roomTimers[r.id] = ROOM_TIME));
   return {
     stage: 1, doors: {}, flashlights: {}, fileRead: false, breaker: false,
-    opened: {}, taken: {}, key: 0, fuses: 0, fuel: 0, fuelPoured: 0, fusesInstalled: false, generator: false,
+    opened: {}, taken: {}, key: 0, crowbar: 0, sewerOpen: false, fuses: 0, fuel: 0, fuelPoured: 0, fusesInstalled: false, generator: false,
     gunOwner: '', ammo: 0, pills: 0, notes: [], hidden: {}, roomTimers, alarmRoom: '', alarmUntil: 0,
     cutter: 0, chainCut: false, gateOpenAt: 0,
     stunUntil: 0, ended: null, time: 0,
@@ -84,6 +84,9 @@ export class HostSim {
     const freeIn = (list: Interactable[]) => list.find((i) => !this.contents.has(i.id));
     put(freeIn(west.filter((i) => !used.has(i.room))) ?? freeIn(west), 'fuel');
     put(freeIn(east), 'cutter');
+    const base = shuffle(cont.filter((i) => i.room.startsWith('b_')));
+    put(base.find((i) => i.room !== 'b_landing' && !this.contents.has(i.id)), 'crowbar');
+    put(freeIn(base), 'ammo'); put(freeIn(base), 'battery'); put(freeIn(base), 'pill');
     put(freeIn(west), 'ammo'); put(freeIn(east), 'ammo');
     put(freeIn(west), 'pill'); put(freeIn(west), 'pill'); put(freeIn(east), 'pill');
     put(freeIn(west), 'battery'); put(freeIn(west), 'battery'); put(freeIn(east), 'battery'); put(freeIn(lobby), 'battery');
@@ -224,6 +227,31 @@ export class HostSim {
         this.emit({ e: 'found', pid: p.id, id, item: c.item, note: c.note });
         break;
       }
+      case 'stairs': {
+        const down = it.cz < 25;
+        const dest = this.items.find((i) => i.kind === 'stairs' && (i.cz >= 25) === down)!;
+        const c = cellCenter(dest.cx, dest.cz);
+        // varınca merdivenden bir adım uzağa (odanın içine) bırak
+        const ox = down ? 1.6 : 1.6, oz = 0;
+        p.x = c.x + ox; p.z = c.z + oz;
+        this.emit({ e: 'stairs', pid: p.id, x: p.x, z: p.z, yaw: -Math.PI / 2, down });
+        this.emit({ e: 'sound', s: 'stairs', x: c.x, z: c.z });
+        break;
+      }
+      case 'grate':
+        if (w.sewerOpen) {
+          // kanalizasyondan kaç: avluya çık
+          p.escaped = true; w.escapeRoute = w.escapeRoute ?? 'sewer';
+          const y = cellCenter(45, 19); p.x = y.x; p.z = y.z;
+          this.emit({ e: 'escaped', pid: p.id });
+          this.msg(`${p.name} kanalizasyondan kaçtı!`, 'info');
+          return;
+        }
+        if (w.stage < 4 || w.crowbar <= 0) { snd('locked'); return; }
+        w.sewerOpen = true; snd('grate');
+        this.monster.hear(it.x, it.z, 999, this.mh(), true);
+        this.msg(`${p.name} kanalizasyon ızgarasını söktü! Bodrumdan kaçış yolu açık.`, 'warn');
+        break;
       case 'sdoor':
         if (w.doors['3']) return;
         if (w.key <= 0) { snd('locked'); return; }
@@ -279,6 +307,7 @@ export class HostSim {
       case 'flashlight': w.flashlights[p.id] = true; break;
       case 'fuse': w.fuses++; this.msg(`${p.name} bir sigorta buldu (${w.fuses}/3).`); break;
       case 'fuel': w.fuel++; this.msg(`${p.name} bir benzin bidonu buldu.`); break;
+      case 'crowbar': w.crowbar++; this.msg(`${p.name} paslı bir levye buldu. Kanalizasyon ızgarası...`, 'warn'); break;
       case 'key': w.key++; this.msg(`${p.name} bir anahtar buldu — üzerinde "GÜVENLİK" yazıyor.`, 'warn'); break;
       case 'cutter': w.cutter++; this.msg(`${p.name} bir zincir makası buldu! Ana kapıya — giriş holüne.`, 'warn'); break;
       case 'gun': if (!w.gunOwner) w.gunOwner = p.id; w.ammo += 2; this.msg(`${p.name} bir kurusıkı tabanca buldu.`, 'warn'); break;
@@ -322,7 +351,7 @@ export class HostSim {
         if (p.escaped || p.downed || p.dead) continue;
         const c = toCell(p.x, p.z);
         if (cellAt(c.cx, c.cz) === 'X') {
-          p.escaped = true; delete w.hidden[p.id];
+          p.escaped = true; delete w.hidden[p.id]; w.escapeRoute = w.escapeRoute ?? 'gate';
           this.emit({ e: 'escaped', pid: p.id });
           this.msg(`${p.name} hastaneden kaçtı!`, 'info');
         }
@@ -370,6 +399,7 @@ export class HostSim {
       let tx = p.x, tz = p.z, near = 2.6;
       if (downed) { tx = downed.x; tz = downed.z; near = 1.4; }
       else if (w.doors['5']) { const c = cellCenter(44, 19); tx = c.x; tz = c.z; near = 0.5; }
+      else if (w.sewerOpen) { const g = this.items.find((i) => i.kind === 'grate')!; tx = g.x; tz = g.z; near = 0.9; if (Math.hypot(g.x - p.x, g.z - p.z) < 1.2) { this.interact(p, g.id); continue; } }
       else if (leader) { tx = leader.x; tz = leader.z; }
       const d = Math.hypot(tx - p.x, tz - p.z);
       if (downed && d < 2) {
@@ -399,7 +429,8 @@ export class HostSim {
       if (b.path.length > 1 || (b.path.length === 1 && d > CELL)) {
         const c = cellCenter(b.path[0].cx, b.path[0].cz);
         nx = c.x; nz = c.z;
-        if (Math.hypot(c.x - p.x, c.z - p.z) < 0.4) b.path.shift();
+        if (Math.hypot(c.x - p.x, c.z - p.z) > CELL * 2.5) { const pc = toCell(p.x, p.z), pt = portalOf(pc.cx, pc.cz); if (pt && pt.cx === b.path[0].cx && pt.cz === b.path[0].cz) { p.x = c.x; p.z = c.z; b.path.shift(); continue; } }
+        else if (Math.hypot(c.x - p.x, c.z - p.z) < 0.4) b.path.shift();
       }
       const dx = nx - p.x, dz = nz - p.z, dd = Math.hypot(dx, dz) || 1;
       const sp = d > 8 ? 4.2 : 2.5;

@@ -26,7 +26,7 @@ export interface PlayerNet {
 export type MonsterMode = 'patrol' | 'search' | 'investigate' | 'chase' | 'retreat' | 'hunt' | 'idle' | 'stunned';
 export interface MonsterNet { x: number; z: number; yaw: number; mode: MonsterMode; speed: number }
 
-export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | 'cutter' | 'key' | '';
+export type ItemType = 'flashlight' | 'fuse' | 'fuel' | 'gun' | 'ammo' | 'battery' | 'pill' | 'note' | 'cutter' | 'key' | 'crowbar' | '';
 
 export interface WorldState {
   stage: number;               // 1 koğuş · 2 sigortalar · 3 kazan dairesi · 4 doğu kanadı/kaçış · 5 bitti
@@ -37,6 +37,9 @@ export interface WorldState {
   opened: Record<string, ItemType>;   // açılmış kaplar → içindeki (herkes görür)
   taken: Record<string, boolean>;     // içinden alınmış kaplar
   key: number;                        // güvenlik odası anahtarı
+  crowbar: number;                    // levye (kanalizasyon ızgarası)
+  sewerOpen: boolean;                 // ızgara söküldü → kanalizasyondan kaçış
+  escapeRoute?: 'gate' | 'sewer';
   fuses: number;
   fuel: number;
   fuelPoured: number;
@@ -66,10 +69,11 @@ export interface ChatMsg { id: string; name: string; color: number; text: string
 export type GameEvent =
   | { e: 'jumpscare'; pid: string }
   | { e: 'opened'; pid: string; id: string; item: ItemType }
+  | { e: 'stairs'; pid: string; x: number; z: number; yaw: number; down: boolean }
   | { e: 'revived'; pid: string; by: string }
   | { e: 'respawn'; pid: string; x: number; z: number }
   | { e: 'msg'; text: string; tone?: 'info' | 'warn' | 'radio' }
-  | { e: 'sound'; s: 'door' | 'pickup' | 'breaker' | 'generator' | 'elevator' | 'fusebox' | 'locked' | 'pour' | 'locker' | 'open' | 'vent' | 'chain'; x: number; z: number }
+  | { e: 'sound'; s: 'door' | 'pickup' | 'breaker' | 'generator' | 'elevator' | 'fusebox' | 'locked' | 'pour' | 'locker' | 'open' | 'vent' | 'chain' | 'stairs' | 'grate'; x: number; z: number }
   | { e: 'mimic'; x: number; z: number; name: string; text: string; target: string; pa: boolean; who?: string }
   | { e: 'file'; pid: string }
   | { e: 'found'; pid: string; id: string; item: ItemType; note?: number }

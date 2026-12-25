@@ -1,4 +1,4 @@
-import { ROOMS, ROOM_DOOR, W, cellAt, cellCenter, isSolid, roomAt, toCell } from './map';
+import { CELL, ROOMS, ROOM_DOOR, W, cellAt, cellCenter, isSolid, portalOf, roomAt, toCell } from './map';
 import { bfs, distanceField, lineOfSight } from './pathfinding';
 import type { GameEvent, MonsterMode, MonsterNet, PlayerNet, WorldState } from './types';
 
@@ -275,7 +275,11 @@ export class MonsterAI implements MonsterNet {
     } else if (this.path.length) {
       const n = cellCenter(this.path[0].cx, this.path[0].cz);
       tx = n.x; tz = n.z;
-      if (Math.hypot(n.x - this.x, n.z - this.z) < 0.3) this.path.shift();
+      if (Math.hypot(n.x - this.x, n.z - this.z) > CELL * 2.5) {
+        // merdiven: önce kendi ucuna yürü, oradan öbür kata geç
+        const c = toCell(this.x, this.z), pt = portalOf(c.cx, c.cz);
+        if (pt && pt.cx === this.path[0].cx && pt.cz === this.path[0].cz) { this.x = n.x; this.z = n.z; this.path.shift(); tx = null; tz = null; h.emit({ e: 'sound', s: 'stairs', x: n.x, z: n.z }); }
+      } else if (Math.hypot(n.x - this.x, n.z - this.z) < 0.3) this.path.shift();
     }
     if (tx !== null && tz !== null && this.mode !== 'search') {
       const dx = tx - this.x, dz = tz - this.z, d = Math.hypot(dx, dz);

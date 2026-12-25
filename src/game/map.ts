@@ -6,6 +6,7 @@
 //  X  avlu (dışarısı)    T  fener masası   V  havalandırma girişi   G  ana kapı zinciri
 //  S  doğma noktası      f  hasta dosyası (duvar panosu)   b  acil şalter
 //  x  sigorta kutusu     g  jeneratör
+//  Y/y  bodrum merdiveni (üst/alt)   Z  kanalizasyon ızgarası
 //  n  komodin (çekmece)  D  masa (çekmeceler)  c  sandık  K  dosya dolabı   L  saklanma dolabı (metal)
 //  B  yatak  s sedye  i serum askısı  w tekerlekli sandalye
 export const CELL = 2.5;
@@ -31,10 +32,24 @@ export const MAP: string[] = [
   '##############2####################.######XXXXXX#',
   '#####c..................L#####L.c.K..Kc.L#XXXXXX#',
   '#####L...................#####..........G#XXXXXX#',
-  '#####....K....g.....K....#####..D.....D..5XXXXXX#',
+  '#####Y...K....g.....K....#####..D.....D..5XXXXXX#',
   '#####...................L#####...........#XXXXXX#',
   '#####L..................c#####L.c..L..c.L#XXXXXX#',
   '##########################################XXXXXX#',
+  '#################################################',
+  '#################################################',
+  '#################################################',
+  '#......c#K...c.n#K.c...K#K.......c###############',
+  '#.y.....#.......#.......#.........###############',
+  '#L......#L......#L.....D#..c.....L###############',
+  '####.#######.#######.########.###################',
+  '#........................................########',
+  '#####.#########.#########.#########.#############',
+  '#D.......K#K.......K#K.......c#c........K########',
+  '#.........#.........#.........#..........########',
+  '#...s.....#...s..s..#.........#..........########',
+  '#.........#.........#.........#......Z...########',
+  '#c.......L#L.......c#L.......D#L........c########',
   '#################################################',
   '#################################################',
 ];
@@ -84,6 +99,14 @@ export const ROOMS: Room[] = [
   { id: 'chapel', name: 'ŞAPEL', x0: 30, z0: 10, x1: 33, z1: 13, timed: true, door: [32, 9] },
   { id: 'director', name: 'MÜDÜRİYET', x0: 37, z0: 10, x1: 40, z1: 13, timed: true, door: [38, 9] },
   { id: 'lobby', name: 'GİRİŞ HOLÜ', x0: 30, z0: 17, x1: 40, z1: 21, timed: false, door: [35, 16] },
+  { id: 'b_landing', name: 'BODRUM — MERDİVEN', x0: 1, z0: 26, x1: 7, z1: 28, timed: false, door: [4, 29] },
+  { id: 'b_cells', name: 'BODRUM — HÜCRELER', x0: 9, z0: 26, x1: 15, z1: 28, timed: false, door: [12, 29] },
+  { id: 'b_store', name: 'BODRUM — ESKİ DEPO', x0: 17, z0: 26, x1: 23, z1: 28, timed: false, door: [20, 29] },
+  { id: 'b_pipes', name: 'BODRUM — KAZAN BORULARI', x0: 25, z0: 26, x1: 33, z1: 28, timed: false, door: [29, 29] },
+  { id: 'b_pit', name: 'BODRUM — OTOPSİ ÇUKURU', x0: 1, z0: 32, x1: 9, z1: 36, timed: false, door: [5, 31] },
+  { id: 'b_bodies', name: 'BODRUM — CESET DEPOSU', x0: 11, z0: 32, x1: 19, z1: 36, timed: false, door: [15, 31] },
+  { id: 'b_pump', name: 'BODRUM — SU POMPASI', x0: 21, z0: 32, x1: 29, z1: 36, timed: false, door: [25, 31] },
+  { id: 'b_sewer', name: 'BODRUM — KANALİZASYON', x0: 31, z0: 32, x1: 40, z1: 36, timed: false, door: [35, 31] },
 ];
 /** Kilitli kanatlar: oda → gereken kapı */
 export const ROOM_DOOR: Record<string, string> = { ward: '1', boiler: '2', security: '3', xray: '4', laundry: '4', chapel: '4', director: '4', lobby: '4' };
@@ -92,8 +115,17 @@ export const VENTS: [[number, number], [number, number]][] = [
   [[12, 2], [3, 13]], [[18, 1], [9, 13]], [[24, 1], [27, 13]], [[32, 1], [38, 13]], [[31, 13], [36, 5]],
 ];
 export const isYard = (cx: number, cz: number) => cellAt(cx, cz) === 'X';
+/** bodrum: z >= 25. Merdiven iki ucu birbirine bağlı (yol bulmada komşu sayılır) */
+export const isBasement = (z: number) => z >= 25 * CELL;
+export const STAIRS = { top: { cx: 5, cz: 19 }, bottom: { cx: 2, cz: 27 } };
+export function portalOf(cx: number, cz: number): { cx: number; cz: number } | null {
+  if (cx === STAIRS.top.cx && cz === STAIRS.top.cz) return STAIRS.bottom;
+  if (cx === STAIRS.bottom.cx && cz === STAIRS.bottom.cz) return STAIRS.top;
+  return null;
+}
 const CORRIDORS = [
   { name: 'ANA KORİDOR', x0: 1, z0: 8, x1: 28, z1: 8 },
+  { name: 'BODRUM KORİDORU', x0: 1, z0: 29, x1: 40, z1: 31 },
   { name: 'ALT KORİDOR', x0: 1, z0: 15, x1: 40, z1: 15 },
   { name: 'DOĞU KORİDORU', x0: 29, z0: 8, x1: 40, z1: 8 },
   { name: 'DOĞU GEÇİDİ', x0: 35, z0: 9, x1: 35, z1: 16 },
@@ -115,6 +147,10 @@ export function zoneAt(x: number, z: number): string {
 
 /** Tavan lambaları: 0 normal, 1 titrek, 2 ölü */
 export const FIXTURES: { cx: number; cz: number; kind: 0 | 1 | 2 }[] = [
+  // bodrum: çoğu ölü, birkaçı titrek
+  { cx: 4, cz: 27, kind: 1 }, { cx: 12, cz: 27, kind: 2 }, { cx: 20, cz: 27, kind: 1 }, { cx: 29, cz: 27, kind: 2 },
+  { cx: 8, cz: 30, kind: 2 }, { cx: 20, cz: 30, kind: 1 }, { cx: 33, cz: 30, kind: 2 },
+  { cx: 5, cz: 34, kind: 2 }, { cx: 15, cz: 34, kind: 1 }, { cx: 25, cz: 34, kind: 2 }, { cx: 35, cz: 34, kind: 1 },
   { cx: 3, cz: 2, kind: 0 }, { cx: 3, cz: 5, kind: 1 },
   { cx: 10, cz: 3, kind: 1 }, { cx: 16, cz: 2, kind: 0 }, { cx: 17, cz: 5, kind: 1 },
   { cx: 23, cz: 2, kind: 1 }, { cx: 26, cz: 4, kind: 0 },
@@ -129,6 +165,7 @@ export const FIXTURES: { cx: number; cz: number; kind: 0 | 1 | 2 }[] = [
 ];
 
 export const EMERGENCY: { cx: number; cz: number }[] = [
+  { cx: 38, cz: 30 },
   { cx: 6, cz: 8 }, { cx: 16, cz: 8 }, { cx: 27, cz: 8 }, { cx: 6, cz: 13 }, { cx: 23, cz: 10 },
   { cx: 8, cz: 15 }, { cx: 21, cz: 15 }, { cx: 6, cz: 20 }, { cx: 23, cz: 18 }, { cx: 14, cz: 21 },
   { cx: 30, cz: 8 }, { cx: 35, cz: 10 }, { cx: 30, cz: 15 }, { cx: 35, cz: 16 }, { cx: 40, cz: 19 },
@@ -136,6 +173,9 @@ export const EMERGENCY: { cx: number; cz: number }[] = [
 
 export type Side = 'N' | 'S' | 'E' | 'W';
 export const SIGNS: { cx: number; cz: number; side: Side; text: string; kind: 'room' | 'exit' | 'warn' }[] = [
+  { cx: 12, cz: 30, side: 'N', text: 'HÜCRELER', kind: 'warn' },
+  { cx: 15, cz: 30, side: 'S', text: 'CESET DEPOSU', kind: 'room' },
+  { cx: 35, cz: 30, side: 'S', text: 'KANALİZASYON', kind: 'exit' },
   { cx: 2, cz: 8, side: 'N', text: 'B-101 KARANTİNA', kind: 'room' },
   { cx: 9, cz: 8, side: 'N', text: 'B-102 HEMŞİRE', kind: 'room' },
   { cx: 15, cz: 8, side: 'N', text: 'B-103 AMELİYAT', kind: 'room' },

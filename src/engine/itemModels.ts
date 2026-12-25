@@ -74,6 +74,14 @@ export function buildItemModel(item: ItemType): THREE.Group | null {
       add(new THREE.PlaneGeometry(0.1, 0.13), new THREE.MeshStandardMaterial({ map: t, roughness: 0.95, side: THREE.DoubleSide }), 0, 0.003, 0, -Math.PI / 2, 0, 0.2);
       break;
     }
+    case 'crowbar': {
+      // paslı, kanlı levye (yatık)
+      add(cyl(0.011, 0.011, 0.36, 8), std('#6a4a32', 0.6, 0.6), 0, 0.012, 0, 0, 0, Math.PI / 2);
+      add(cyl(0.011, 0.007, 0.06, 8), std('#6a4a32', 0.6, 0.6), 0.2, 0.02, 0.012, 0.6, 0, Math.PI / 2 - 0.6);
+      add(new THREE.TorusGeometry(0.03, 0.01, 6, 12, Math.PI), std('#6a4a32', 0.6, 0.6), -0.19, 0.012, 0.026, Math.PI / 2, 0, Math.PI / 2);
+      add(box(0.07, 0.002, 0.024), std('#4a0606', 0.2), 0.12, 0.024, 0);
+      break;
+    }
     case 'cutter': {
       for (const s of [-1, 1]) { add(box(0.2, 0.012, 0.014), M.red, -0.04, 0.008, s * 0.018, 0, s * 0.08); add(box(0.06, 0.014, 0.016), M.steel, 0.09, 0.008, s * 0.006, 0, -s * 0.12); }
       break;

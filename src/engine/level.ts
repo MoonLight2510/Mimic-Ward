@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { basementWallMaterial, buildBasementDecor } from './basementDecor';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CELL, EMERGENCY, FIXTURES, H, MAP, SIGNS, W, WALL_H, cellAt, cellCenter, isDoor, type DoorId } from '../game/map';
 import type { CSub, Interactable } from '../game/interactables';
@@ -58,10 +59,12 @@ export function buildLevel(items: Interactable[]): Level {
     if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => cellAt(x + dx, z + dz) !== '#')) wallCells.push([x, z]);
   }
   const wallGeo = box(CELL, WALL_H, CELL);
-  const groups: [number, number][][] = [[], [], []];
-  wallCells.forEach((c) => groups[Math.floor(r() * 3)].push(c));
+  const groups: [number, number][][] = [[], [], [], []];
+  wallCells.forEach((c) => groups[c[1] >= 25 ? 3 : Math.floor(r() * 3)].push(c));
+  const bWall = basementWallMaterial(wallMats[1]);
   groups.forEach((cells, gi) => {
-    const im = new THREE.InstancedMesh(wallGeo, wallMats[gi], cells.length);
+    if (!cells.length) return;
+    const im = new THREE.InstancedMesh(wallGeo, gi === 3 ? bWall : wallMats[gi], cells.length);
     const m = new THREE.Matrix4();
     cells.forEach(([x, z], i) => { const c = cellCenter(x, z); m.makeRotationY(Math.floor(r() * 4) * Math.PI / 2); m.setPosition(c.x, WALL_H / 2, c.z); im.setMatrixAt(i, m); });
     im.receiveShadow = true; root.add(im);
@@ -495,6 +498,7 @@ export function buildLevel(items: Interactable[]): Level {
   const wire = new THREE.MeshStandardMaterial({ color: '#555', roughness: 0.5, metalness: 0.8 });
   for (let i = 0; i < 3; i++) { const w2 = new THREE.Mesh(cyl(0.01, 0.01, yd, 4), wire); w2.rotation.x = Math.PI / 2; w2.position.set(yx0 + yw + 0.2, WALL_H + 0.15 + i * 0.12, yz0 + yd / 2); root.add(w2); }
 
+  buildBasementDecor(root, addCol);
   mergeStatic(root);
   return { root, colliders, doors, fixtures, emergency, containers, lockers, glowMats, wallMat: wallMats[0] };
 }

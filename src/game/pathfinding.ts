@@ -1,4 +1,4 @@
-import { CELL, H, W, cellAt, isSolid, toCell } from './map';
+import { CELL, H, W, cellAt, isSolid, portalOf, toCell } from './map';
 
 export type Blocked = (cx: number, cz: number) => boolean;
 
@@ -15,6 +15,8 @@ export function bfs(sx: number, sz: number, tx: number, tz: number, blocked: Blo
     if (cur === t) break;
     const cx = cur % W, cz = (cur / W) | 0;
     const nb = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+    const pt = portalOf(cx, cz);
+    if (pt) nb.push([pt.cx - cx, pt.cz - cz]);
     for (const [dx, dz] of nb) {
       const nx = cx + dx, nz = cz + dz;
       if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
@@ -36,7 +38,8 @@ export function distanceField(tx: number, tz: number, blocked: Blocked): Int32Ar
   d[q[0]] = 0;
   for (let i = 0; i < q.length; i++) {
     const cur = q[i]; const cx = cur % W, cz = (cur / W) | 0;
-    for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const pt = portalOf(cx, cz);
+    for (const [dx, dz] of pt ? [[1, 0], [-1, 0], [0, 1], [0, -1], [pt.cx - cx, pt.cz - cz]] : [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       const nx = cx + dx, nz = cz + dz;
       if (nx < 0 || nz < 0 || nx >= W || nz >= H) continue;
       const ni = nz * W + nx;

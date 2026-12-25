@@ -1,0 +1,16 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Her oyuncu yalnızca kendi profilini okuyup yazabilir
+    match /users/{uid} {
+      allow read, delete: if request.auth != null && request.auth.uid == uid;
+      allow create, update: if request.auth != null && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'email', 'provider', 'marketing', 'points', 'total', 'owned', 'equipped', 'createdAt', 'lastSeen', 'logins'])
+        && request.resource.data.points is int && request.resource.data.points >= 0
+        && request.resource.data.total is int && request.resource.data.total >= 0
+        && request.resource.data.name is string && request.resource.data.name.size() <= 18;
+    }
+    // Diğer her şey kapalı
+    match /{document=**} { allow read, write: if false; }
+  }
+}

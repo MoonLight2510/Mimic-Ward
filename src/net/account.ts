@@ -1,0 +1,149 @@
+// Hesap sistemi (Firebase Auth + Firestore). Firebase yalnızca gerekince yüklenir (ilk açılış hafif kalır).
+// Bu yapılandırma herkese açıktır; veriyi koruyan Firestore güvenlik kurallarıdır (firestore.rules).
+import type { Auth, User } from 'firebase/auth';
+import type { Firestore } from 'firebase/firestore';
+import { loadProfile, type Profile } from '../game/profile';
+
+const CONFIG = {
+  apiKey: 'AIzaSyCUuwcohVurNCsAb87YLtYf10B1y0uCnlA',
+  authDomain: 'mimic-ward.firebaseapp.com',
+  projectId: 'mimic-ward',
+  storageBucket: 'mimic-ward.firebasestorage.app',
+  messagingSenderId: '124163319510',
+  appId: '1:124163319510:web:c264097539fb866dd04b77',
+};
+
+export interface Account { uid: string; email: string; name: string; provider: string }
+
+let fb: Promise<{ auth: Auth; db: Firestore; A: typeof import('firebase/auth'); F: typeof import('firebase/firestore') }> | null = null;
+function load() {
+  if (!fb) fb = (async () => {
+    const [{ initializeApp }, A, F] = await Promise.all([import('firebase/app'), import('firebase/auth'), import('firebase/firestore')]);
+    const app = initializeApp(CONFIG);
+    const auth = A.getAuth(app);
+    await A.setPersistence(auth, A.browserLocalPersistence);
+    return { auth, db: F.getFirestore(app), A, F };
+  })();
+  return fb;
+}
+
+let current: Account | null = null;
+const subs = new Set<(a: Account | null) => void>();
+let started = false;
+let pulling = false;
+
+const toAcc = (u: User, name?: string): Account => ({ uid: u.uid, email: u.email ?? '', name: name ?? u.displayName ?? '', provider: u.providerData[0]?.providerId ?? 'password' });
+const emit = () => subs.forEach((f) => f(current));
+
+/** oturumu izle (uygulama açılışında bir kez) */
+export function startAccount() {
+  if (started) return; started = true;
+  // daha önce giriş yapılmadıysa Firebase'i hemen indirme
+  if (!localStorage.getItem('mw-acc')) { emit(); return; }
+  void watch();
+}
+async function watch() {
+  const { auth, A } = await load();
+  A.onAuthStateChanged(auth, async (u) => {
+    if (!u) { current = null; localStorage.removeItem('mw-acc'); emit(); return; }
+    localStorage.setItem('mw-acc', '1');
+    try { current = await pull(u); } catch (e) { console.warn('Profil alınamadı', e); current = toAcc(u); }
+    emit();
+  });
+}
+let watching = false;
+async function ensureWatch() { if (!watching) { watching = true; started = true; await watch(); } }
+
+export function onAccount(f: (a: Account | null) => void) { subs.add(f); f(current); return () => { subs.delete(f); }; }
+export const account = () => current;
+
+/** buluttaki profili al; ilk girişte cihazdaki profili buluta taşı */
+async function pull(u: User): Promise<Account> {
+  const { db, F } = await load();
+  const ref = F.doc(db, 'users', u.uid);
+  const snap = await F.getDoc(ref);
+  const local = loadProfile();
+  if (!snap.exists()) {
+    const p: { name?: string; marketing?: boolean } = pendingSignup ?? {};
+    const name = (p.name || u.displayName || '').slice(0, 18);
+    await F.setDoc(ref, {
+      name, email: u.email ?? '', provider: u.providerData[0]?.providerId ?? 'password', marketing: !!p.marketing,
+      points: local.points, total: local.total, owned: local.owned, equipped: local.equipped,
+      createdAt: F.serverTimestamp(), lastSeen: F.serverTimestamp(), logins: 1,
+    });
+    pendingSignup = null;
+    return toAcc(u, name);
+  }
+  const d = snap.data() as Partial<Profile> & { name?: string };
+  // buluttaki puan esas; cihazda misafirken alınan kozmetikler kaybolmasın
+  const merged: Profile = {
+    points: Math.max(d.points ?? 0, 0), total: Math.max(d.total ?? 0, 0),
+    owned: [...new Set([...(d.owned ?? []), ...local.owned])],
+    equipped: { ...local.equipped, ...(d.equipped ?? {}) },
+  };
+  pulling = true;
+  localStorage.setItem('mw-profile-v2', JSON.stringify(merged)); window.dispatchEvent(new Event('mw-profile'));
+  pulling = false;
+  void F.updateDoc(ref, { lastSeen: F.serverTimestamp(), logins: F.increment(1), owned: merged.owned });
+  return toAcc(u, d.name);
+}
+
+// profil değişince buluta yaz (puan kazanma, satın alma, kuşanma)
+let timer = 0;
+window.addEventListener('mw-profile', () => {
+  if (pulling || !current) return;
+  clearTimeout(timer);
+  timer = window.setTimeout(async () => {
+    if (!current) return;
+    const { db, F } = await load(); const p = loadProfile();
+    try { await F.updateDoc(F.doc(db, 'users', current.uid), { points: p.points, total: p.total, owned: p.owned, equipped: p.equipped, lastSeen: F.serverTimestamp() }); }
+    catch (e) { console.warn('Profil kaydedilemedi', e); }
+  }, 800);
+});
+
+let pendingSignup: { name: string; marketing: boolean } | null = null;
+
+const TR: Record<string, string> = {
+  'auth/email-already-in-use': 'Bu e-posta ile zaten bir hesap var. Giriş yap.',
+  'auth/invalid-email': 'E-posta adresi geçersiz.',
+  'auth/weak-password': 'Şifre en az 6 karakter olmalı.',
+  'auth/invalid-credential': 'E-posta ya da şifre yanlış.',
+  'auth/wrong-password': 'E-posta ya da şifre yanlış.',
+  'auth/user-not-found': 'Bu e-posta ile hesap yok.',
+  'auth/too-many-requests': 'Çok fazla deneme. Biraz bekle.',
+  'auth/popup-closed-by-user': 'Google penceresi kapatıldı.',
+  'auth/cancelled-popup-request': 'Google penceresi kapatıldı.',
+  'auth/popup-blocked': 'Tarayıcı açılır pencereyi engelledi.',
+  'auth/network-request-failed': 'İnternet bağlantısı yok.',
+  'auth/unauthorized-domain': 'Bu site adresi Firebase\'de izinli değil (Authorized domains).',
+  'auth/operation-not-allowed': 'Bu giriş yöntemi Firebase\'de açık değil.',
+};
+export const errText = (e: any) => TR[e?.code] ?? (e?.message ?? String(e));
+
+export async function signUpEmail(email: string, pass: string, name: string, marketing: boolean) {
+  pendingSignup = { name, marketing };
+  const { auth, A } = await load(); await ensureWatch();
+  const c = await A.createUserWithEmailAndPassword(auth, email.trim(), pass);
+  await A.updateProfile(c.user, { displayName: name });
+}
+export async function signInEmail(email: string, pass: string) {
+  const { auth, A } = await load(); await ensureWatch();
+  await A.signInWithEmailAndPassword(auth, email.trim(), pass);
+}
+export async function signInGoogle(marketing: boolean) {
+  pendingSignup = { name: '', marketing };
+  localStorage.setItem('mw-acc', '1');
+  const { auth, A } = await load(); await ensureWatch();
+  const prov = new A.GoogleAuthProvider(); prov.setCustomParameters({ prompt: 'select_account' });
+  try { await A.signInWithPopup(auth, prov); }
+  catch (e: any) { if (e?.code === 'auth/popup-blocked' || e?.code === 'auth/operation-not-supported-in-this-environment') await A.signInWithRedirect(auth, prov); else throw e; }
+}
+export async function resetPassword(email: string) { const { auth, A } = await load(); await A.sendPasswordResetEmail(auth, email.trim()); }
+export async function signOutAcc() { const { auth, A } = await load(); await A.signOut(auth); }
+/** oyun içi adı hesaba da yaz */
+export async function setAccName(name: string) {
+  if (!current || current.name === name) return;
+  current = { ...current, name }; emit();
+  const { db, F } = await load();
+  try { await F.updateDoc(F.doc(db, 'users', current.uid), { name }); } catch { /* */ }
+}

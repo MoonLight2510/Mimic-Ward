@@ -10,6 +10,7 @@ import { Lobby } from './Lobby';
 import { GameView } from './GameView';
 import { Splash } from './Splash';
 import { FsRestore } from './FsRestore';
+import { onAccount, startAccount } from '../net/account';
 
 export type Role = 'host' | 'client' | 'solo';
 export interface Session {
@@ -53,6 +54,9 @@ function AppInner() {
     return () => clearInterval(iv);
   }, [screen]);
   sessRef.current = session;
+  const setRef = useRef(settings); setRef.current = settings;
+  // hesapla girilince oyuncu adı hesaptaki ad olur (boşsa hesaba bu cihazdaki ad yazılır)
+  useEffect(() => { startAccount(); return onAccount((a) => { const s = setRef.current; if (a?.name && a.name !== s.name) setSettings({ ...s, name: a.name }); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const setSettings = (s: Settings) => { setSettingsState(s); saveSettings(s); sessRef.current?.voice?.setMode(s.voiceMode ?? 'open'); };
   const update = (patch: Partial<Session>) => setSession((s) => (s ? { ...s, ...patch } : s));

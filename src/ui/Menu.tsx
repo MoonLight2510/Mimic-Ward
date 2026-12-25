@@ -8,6 +8,8 @@ import { Cosmetics } from './Cosmetics';
 import { loadProfile } from '../game/profile';
 import { enterFullscreen, isFullscreen, isIPhone, isStandalone, toggleFullscreen } from './fullscreen';
 import { IosTip } from './IosTip';
+import { AccountPanel, useAccount } from './Account';
+import { setAccName } from '../net/account';
 import { ICONS, Icon } from './TouchControls';
 import { isTouchDevice } from '../game/Game';
 
@@ -38,7 +40,7 @@ const HOWTO = [
   { n: '!', t: 'Ölüm', d: 'Yakalanınca yere düşer, sürünürsün. 30 saniye içinde bir arkadaşın seni kaldırmazsa ölürsün. Ayakta kimse kalmazsa Nöbetçi hepinizi bitirir ve gece baştan başlar. Kaçmak için herkesin hayatta olması gerekmez.' },
 ];
 
-type Panel = '' | 'play' | 'char' | 'cosmetic' | 'how' | 'settings';
+type Panel = '' | 'play' | 'char' | 'cosmetic' | 'how' | 'settings' | 'account';
 
 interface Props {
   settings: Settings; setSettings: (s: Settings) => void; busy: boolean; error: string;
@@ -60,6 +62,9 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
   const bg = useRef<HTMLDivElement>(null);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings({ ...settings, [k]: v });
   const ch = CHARACTERS[settings.char];
+  const acc = useAccount();
+  // ilk açılışta hesap yoksa bir kez hesap ekranını göster
+  useEffect(() => { const t = setTimeout(() => { if (!localStorage.getItem('mw-acc') && !localStorage.getItem('mw-acc-skip') && !joinCode) setPanel((p) => p || 'account'); }, 900); return () => clearTimeout(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [points, setPoints] = useState(() => loadProfile().points);
   useEffect(() => { const f = () => setPoints(loadProfile().points); window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f); }, []);
 
@@ -79,6 +84,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
   return (
     <div className="m-root menu-root">
       <button className="fs-btn" title="Tam ekran" onClick={() => { if (toggleFullscreen() === 'ios') setIosTip(true); }}><Icon d={ICONS.full} /><span>{isFullscreen() ? 'Çık' : 'Tam ekran'}</span></button>
+      {!panel && <button className={`acc-btn ${acc ? 'on' : ''}`} onClick={() => setPanel('account')}>{acc ? <><i>{(acc.name || acc.email || '?')[0].toUpperCase()}</i><span>{acc.name || 'Hesabım'}</span></> : <><i>👤</i><span>Giriş yap / Kayıt ol</span></>}</button>}
       {iosTip && <IosTip onClose={() => setIosTip(false)} />}
       <div className="m-bg" ref={bg} />
       <div className="m-shade" />
@@ -95,9 +101,9 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
           <NavBtn id="how" label="NASIL OYNANIR" sub="Görevler ve kontroller" />
           <NavBtn id="settings" label="AYARLAR" sub="Görüntü, ses, rehber" />
         </nav>
-        <div className="player-chip" onClick={() => setPanel('char')}>
+        <div className="player-chip" onClick={() => setPanel(acc ? 'char' : 'account')}>
           <span className="char-swatch" style={{ background: `linear-gradient(135deg, ${ch.cloth}, ${ch.accent})` }} />
-          <div><b>{settings.name || 'Adını gir'}</b><small>{ch.name}</small></div>
+          <div><b>{settings.name || 'Adını gir'}</b><small>{ch.name} · {acc ? '☁ hesaba bağlı' : 'misafir'}</small></div>
         </div>
         <div className="m-foot">v0.4 · kulaklık önerilir</div>
       </div>
@@ -109,7 +115,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
           {panel === 'play' && (
             <div className="play">
               <h3>OYNA</h3>
-              <label className={`field name-field2 ${settings.name.trim() ? '' : 'need'}`}><span>Adın</span><input value={settings.name} maxLength={18} placeholder="Oyunda görünecek adını yaz" autoFocus={!settings.name} onChange={(e) => set('name', e.target.value)} />{!settings.name.trim() && <small>Oynamak için önce adını yazmalısın</small>}</label>
+              <label className={`field name-field2 ${settings.name.trim() ? '' : 'need'}`}><span>Adın</span><input value={settings.name} maxLength={18} placeholder="Oyunda görünecek adını yaz" autoFocus={!settings.name} onChange={(e) => set('name', e.target.value)} onBlur={() => settings.name.trim() && void setAccName(settings.name.trim())} />{!settings.name.trim() && <small>Oynamak için önce adını yazmalısın</small>}</label>
               {error && <div className="error">{error}</div>}
               <div className="play-grid">
                 <button className="big-btn primary" disabled={busy || !settings.name.trim()} onClick={go(onCreate)}>
@@ -148,6 +154,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
               <div className="controls-grid">{controlsFor(settings).map(([k, v]) => <div key={k}><kbd>{k}</kbd><span>{v}</span></div>)}</div>
             </div>
           )}
+          {panel === 'account' && <AccountPanel onGuest={() => { localStorage.setItem('mw-acc-skip', '1'); setPanel(''); }} onDone={() => localStorage.setItem('mw-acc-skip', '1')} />}
           {panel === 'settings' && (
             <div className="settings">
               <h3>AYARLAR</h3>

@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { basementWallMaterial, buildBasementDecor } from './basementDecor';
+import { bloodMaterial } from './blood';
+import { buildStairwell, stairwellColliders, type StairwellModel } from './stairwell';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CELL, EMERGENCY, FIXTURES, H, MAP, SIGNS, W, WALL_H, cellAt, cellCenter, isDoor, type DoorId } from '../game/map';
+import { CELL, EMERGENCY, FIXTURES, H, MAP, SIGNS, W, WALL_H, cellAt, cellCenter, isDoor, type DoorId, STAIR_PAIRS, STAIR_DROP } from '../game/map';
 import type { CSub, Interactable } from '../game/interactables';
 import { distanceField } from '../game/pathfinding';
 import {
@@ -16,6 +18,7 @@ export interface ContainerVis { part: THREE.Object3D; sub: CSub; open: number }
 export interface Level {
   root: THREE.Group;
   colliders: AABB[];
+  stairwells: { pair: number; top: boolean; cx: number; cz: number; model: StairwellModel }[];
   doors: Record<DoorId, { mesh: THREE.Object3D; open: number }>;
   fixtures: Fixture[];
   emergency: Emergency[];
@@ -69,11 +72,32 @@ export function buildLevel(items: Interactable[]): Level {
     cells.forEach(([x, z], i) => { const c = cellCenter(x, z); m.makeRotationY(Math.floor(r() * 4) * Math.PI / 2); m.setPosition(c.x, WALL_H / 2, c.z); im.setMatrixAt(i, m); });
     im.receiveShadow = true; root.add(im);
   });
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(W * CELL, H * CELL), floorMat);
-  floor.rotation.x = -Math.PI / 2; floor.position.set(W * CELL / 2, 0, H * CELL / 2); root.add(floor);
+  // zemin ve tavan: merdiven boşluklarında delik (üst uçta zemin, alt uçta tavan)
+  const holed = (w: number, h: number, holes: { cx: number; cz: number }[]) => {
+    const sh = new THREE.Shape(); sh.moveTo(0, 0); sh.lineTo(w, 0); sh.lineTo(w, -h); sh.lineTo(0, -h); sh.lineTo(0, 0);
+    for (const o of holes) { const p = new THREE.Path(); const x0 = o.cx * CELL, z0 = o.cz * CELL; p.moveTo(x0, -z0); p.lineTo(x0, -z0 - CELL); p.lineTo(x0 + CELL, -z0 - CELL); p.lineTo(x0 + CELL, -z0); p.lineTo(x0, -z0); sh.holes.push(p); }
+    const geo = new THREE.ShapeGeometry(sh);
+    const pos = geo.attributes.position, uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / (W * CELL), 1 + pos.getY(i) / (H * CELL));
+    return geo;
+  };
+  const floor = new THREE.Mesh(holed(W * CELL, H * CELL, STAIR_PAIRS.map((p) => p[0])), floorMat);
+  floor.rotation.x = -Math.PI / 2; root.add(floor);
   const BW = 42; // bina genişliği (hücre) — sağındaki avlunun tavanı yok
-  const ceil = new THREE.Mesh(new THREE.PlaneGeometry(BW * CELL, H * CELL), ceilMat);
-  ceil.rotation.x = Math.PI / 2; ceil.position.set(BW * CELL / 2, WALL_H, H * CELL / 2); root.add(ceil);
+  const ceilGeo = holed(BW * CELL, H * CELL, STAIR_PAIRS.map((p) => p[1]));
+  { const pos = ceilGeo.attributes.position, uv = ceilGeo.attributes.uv; for (let i = 0; i < pos.count; i++) uv.setXY(i, pos.getX(i) / (BW * CELL), 1 + pos.getY(i) / (H * CELL)); }
+  const ceilM = ceilMat.clone(); ceilM.side = THREE.BackSide;
+  const ceil = new THREE.Mesh(ceilGeo, ceilM);
+  ceil.rotation.x = -Math.PI / 2; ceil.position.y = WALL_H; root.add(ceil);
+  // gerçek merdiven boşlukları (iki uçta birebir aynı model; üstte 3 m aşağıda başlar)
+  const stairwells: Level['stairwells'] = [];
+  STAIR_PAIRS.forEach(([t, b], i) => {
+    for (const [c, top] of [[t, true], [b, false]] as const) {
+      const sw = buildStairwell(); sw.group.position.set(c.cx * CELL, top ? -STAIR_DROP : 0, c.cz * CELL); root.add(sw.group);
+      for (const a of stairwellColliders(c.cx, c.cz, top)) colliders.push(a);
+      stairwells.push({ pair: i, top, cx: c.cx, cz: c.cz, model: sw });
+    }
+  });
 
   // ---- kilitli kapılar ----
   const doors = {} as Level['doors'];
@@ -141,7 +165,7 @@ export function buildLevel(items: Interactable[]): Level {
       const l = new THREE.Mesh(cyl(0.02, 0.02, 0.8, 6), chrome); l.position.set(sx, 0.45, sz); g.add(l);
       const w = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.02, 6, 10), black); w.position.set(sx, 0.07, sz); w.rotation.y = Math.PI / 2; g.add(w);
     }
-    const blood = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), new THREE.MeshStandardMaterial({ map: decalTexture('blood', 5), transparent: true, depthWrite: false }));
+    const blood = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.7), bloodMaterial({ kind: 'pool', seed: 5 }));
     blood.rotation.x = -Math.PI / 2; blood.position.set(0, 0.89, 0.2); g.add(blood);
     return g;
   }
@@ -465,8 +489,24 @@ export function buildLevel(items: Interactable[]): Level {
   }
 
   // ---- lekeler ----
-  const decalMats = [decalTexture('blood', 11), decalTexture('blood', 12), decalTexture('dirt', 13), decalTexture('paper', 14), decalTexture('dirt', 15)]
-    .map((t) => new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 }));
+  const decalMats = [bloodMaterial({ kind: 'pool', seed: 11 }), bloodMaterial({ kind: 'pool', seed: 12 }), ...[decalTexture('dirt', 13), decalTexture('paper', 14), decalTexture('dirt', 15)]
+    .map((t) => new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.4, polygonOffset: true, polygonOffsetFactor: -2 }))];
+  // duvarlarda kan sıçramaları ve el izleri (zemin kat)
+  {
+    const wm = [0, 1, 2, 3, 4].map((i) => bloodMaterial({ kind: i % 2 ? 'hands' : 'wall', seed: 400 + i }));
+    let n = 0;
+    for (let k = 0; k < 400 && n < 26; k++) {
+      const x = 1 + Math.floor(r() * (W - 2)), z = 1 + Math.floor(r() * 23);
+      const ch = cellAt(x, z); if (ch !== '.') continue;
+      const dirs = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as const).filter(([dx, dz]) => cellAt(x + dx, z + dz) === '#');
+      if (!dirs.length) continue;
+      const [dx, dz] = dirs[Math.floor(r() * dirs.length)];
+      const c = cellCenter(x, z); const s = 0.9 + r() * 0.9;
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(s, s), wm[Math.floor(r() * wm.length)]);
+      m.position.set(c.x + dx * (CELL / 2 - 0.012), 0.75 + r() * 0.8, c.z + dz * (CELL / 2 - 0.012));
+      m.rotation.y = Math.atan2(-dx, -dz); m.renderOrder = 2; root.add(m); n++;
+    }
+  }
   for (let i = 0; i < 80; i++) {
     const x = Math.floor(r() * W), z = Math.floor(r() * H);
     if (cellAt(x, z) === '#' || cellAt(x, z) === 'E') continue;
@@ -500,7 +540,7 @@ export function buildLevel(items: Interactable[]): Level {
 
   buildBasementDecor(root, addCol);
   mergeStatic(root);
-  return { root, colliders, doors, fixtures, emergency, containers, lockers, glowMats, wallMat: wallMats[0] };
+  return { root, colliders, doors, fixtures, emergency, containers, lockers, glowMats, wallMat: wallMats[0], stairwells };
 }
 
 /**

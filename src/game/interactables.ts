@@ -13,7 +13,7 @@ export interface Interactable {
 }
 
 const CHAR: Record<string, [IKind, CSub?]> = {
-  '3': ['sdoor'], Y: ['stairs'], y: ['stairs'], Z: ['grate'], f: ['file'], b: ['breaker'], x: ['fusebox'], g: ['generator'], T: ['fltable'], V: ['vent'], G: ['gate'],
+  '3': ['sdoor'], Z: ['grate'], f: ['file'], b: ['breaker'], x: ['fusebox'], g: ['generator'], T: ['fltable'], V: ['vent'], G: ['gate'],
   n: ['container', 'nightstand'], D: ['container', 'desk'], c: ['container', 'chest'], K: ['container', 'cabinet'], L: ['locker'],
 };
 const WALL_MOUNTED: IKind[] = ['breaker', 'fusebox', 'file', 'vent', 'gate'];

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { bloodPoolCanvas } from './blood';
 
 // Prosedürel canvas dokuları — harici dosya yok.
 export function rng(seed: number) {
@@ -257,10 +258,7 @@ export function decalTexture(kind: 'blood' | 'dirt' | 'paper', seed = 9): THREE.
   const { c, g } = canvas(S);
   g.clearRect(0, 0, S, S);
   if (kind === 'blood') {
-    blotches(g, S, S, () => 0.3 + r() * 0.4, 'rgba(85,5,5,0.85)', 6, 50);
-    for (let i = 0; i < 20; i++) { g.fillStyle = 'rgba(70,4,4,0.8)'; g.beginPath(); g.arc(r() * S, r() * S, 1 + r() * 5, 0, 7); g.fill(); }
-    // sürüklenme izi
-    g.fillStyle = 'rgba(70,4,4,0.5)'; g.fillRect(S / 2 - 20, S / 2, 40, S / 2);
+    void r; g.drawImage(bloodPoolCanvas(seed, S), 0, 0);
   } else if (kind === 'dirt') {
     blotches(g, S, S, () => 0.25 + r() * 0.5, 'rgba(25,20,10,0.6)', 10, 60);
   } else {

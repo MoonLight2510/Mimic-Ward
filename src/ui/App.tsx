@@ -54,6 +54,11 @@ function AppInner() {
     return () => clearInterval(iv);
   }, [screen]);
   sessRef.current = session;
+  // lobideyken kozmetik değişirse (kıyafet/gözlük/şapka) herkese yeniden gönder
+  useEffect(() => {
+    const f = () => { if (sessRef.current && sessRef.current.role !== 'solo') changeCharRef.current?.(setRef.current.char); };
+    window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f);
+  }, []);
   const setRef = useRef(settings); setRef.current = settings;
   // hesapla girilince oyuncu adı hesaptaki ad olur (boşsa hesaba bu cihazdaki ad yazılır)
   useEffect(() => { startAccount(); return onAccount((a) => { const s = setRef.current; if (a?.name && a.name !== s.name) setSettings({ ...s, name: a.name }); }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
@@ -195,6 +200,8 @@ function AppInner() {
     setScreen('game');
   }
 
+  const changeCharRef = useRef<((c: number) => void) | null>(null);
+  changeCharRef.current = (c) => changeChar(c);
   function changeChar(char: number) {
     setSettings({ ...settings, char });
     const cur = sessRef.current; if (!cur) return;

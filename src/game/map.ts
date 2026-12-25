@@ -122,6 +122,38 @@ export const STAIR_PAIRS: [{ cx: number; cz: number }, { cx: number; cz: number 
   [{ cx: 1, cz: 8 }, { cx: 1, cz: 30 }],
   [{ cx: 5, cz: 19 }, { cx: 2, cz: 27 }],
 ];
+/**
+ * Gerçek merdiven boşluğu (U dönüşlü, iki kol + sahanlık). Üst uçta zemin katın altına 3 m iner, alt uçta bodrumdan 3 m yukarı çıkar.
+ * İki uçtaki merdiven boşluğu birebir aynı modeldir; sahanlıkta bir uçtan ötekine geçilir (fark edilmez).
+ * Hücre içi yerel koordinat: u = doğuya (0..CELL), v = güneye (0..CELL); yükseklik h: 0 alt kat, 1.5 sahanlık, 3 üst kat.
+ *  - sahanlık: u < LAND          - kol A (kuzey yarı, v < CELL/2): sahanlıktan doğuya çıkar (1.5 → 3), üst kapı doğu kenarda
+ *  - kol B (güney yarı): sahanlıktan doğuya iner (1.5 → 0), alt kapı doğu kenarda
+ */
+export const STAIR_LAND = 0.9;
+export const STAIR_DROP = 3;
+export function stairLocalH(u: number, v: number) {
+  if (u <= STAIR_LAND) return 1.5;
+  const k = Math.min(1, (u - STAIR_LAND) / (CELL - STAIR_LAND));
+  return v < CELL / 2 ? 1.5 + 1.5 * k : 1.5 - 1.5 * k;
+}
+export interface StairHit { pair: number; top: boolean; cx: number; cz: number; u: number; v: number; h: number; y: number }
+/** bu noktada merdiven boşluğu var mı: dünya yüksekliği (y) ile birlikte */
+export function stairAt(x: number, z: number): StairHit | null {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+  for (let i = 0; i < STAIR_PAIRS.length; i++) {
+    const [t, b] = STAIR_PAIRS[i];
+    const top = t.cx === cx && t.cz === cz;
+    if (!top && !(b.cx === cx && b.cz === cz)) continue;
+    const u = x - cx * CELL, v = z - cz * CELL, h = stairLocalH(u, v);
+    return { pair: i, top, cx, cz, u, v, h, y: top ? h - STAIR_DROP : h };
+  }
+  return null;
+}
+/** merdivenin öbür ucundaki aynı nokta */
+export function stairOther(hit: StairHit) {
+  const [t, b] = STAIR_PAIRS[hit.pair]; const o = hit.top ? b : t;
+  return { x: o.cx * CELL + hit.u, z: o.cz * CELL + hit.v };
+}
 export function portalOf(cx: number, cz: number): { cx: number; cz: number } | null {
   for (const [a, b] of STAIR_PAIRS) {
     if (a.cx === cx && a.cz === cz) return b;

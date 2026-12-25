@@ -1,3 +1,4 @@
+import { Cosmetics } from './Cosmetics';
 import { useEffect, useRef, useState } from 'react';
 import { PLAYER_COLORS, MONSTER_KINDS, type Difficulty, type RoomInfo } from '../game/types';
 import { CHARACTERS, charOf } from '../game/characters';
@@ -26,7 +27,7 @@ export function Lobby(p: Props) {
   const { session, error } = p;
   const host = session.role === 'host';
   const room = session.room ?? { name: '', diff: 'normal' as Difficulty };
-  const [panel, setPanel] = useState<'' | 'chars' | 'settings'>('');
+  const [panel, setPanel] = useState<'' | 'chars' | 'settings' | 'cosmetic'>('');
   const [copied, setCopied] = useState('');
   const [msg, setMsg] = useState('');
   const [editName, setEditName] = useState(false);
@@ -70,6 +71,7 @@ export function Lobby(p: Props) {
         <button className="on" onClick={() => setPanel('')}><i>▶</i>Oda</button>
         <button onClick={() => setPanel(panel === 'settings' ? '' : 'settings')}><i>⚙</i>Ayarlar</button>
         <button onClick={() => setPanel(panel === 'chars' ? '' : 'chars')}><i>👥</i>Karakterler</button>
+        <button onClick={() => setPanel('cosmetic')}><i>👕</i>Kozmetik</button>
         <button onClick={p.onLeave}><i>⎋</i>Ana Menü</button>
       </nav>
 
@@ -186,7 +188,8 @@ export function Lobby(p: Props) {
       </div>
 
       {/* paneller */}
-      {panel && <div className="lb-backdrop" onClick={() => setPanel('')} />}
+      {panel === 'cosmetic' && <div className="lb-cos"><Cosmetics char={p.myChar % CHARACTERS.length} onChar={(c) => p.onChar(c)} onClose={() => setPanel('')} name={me?.name ?? p.settings.name} onNav={(x) => setPanel(x === 'settings' ? 'settings' : '')} /></div>}
+      {panel && panel !== 'cosmetic' && <div className="lb-backdrop" onClick={() => setPanel('')} />}
       {panel === 'chars' && (
         <div className="lb-panel wide">
           <button className="close" onClick={() => setPanel('')}>✕</button>

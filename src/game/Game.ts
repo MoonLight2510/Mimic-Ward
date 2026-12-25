@@ -20,7 +20,7 @@ import { pushBoard } from '../net/account';
 import { BLEED_OUT, GATE_TIME, HostSim, initialWorld, setDifficulty } from './HostSim';
 import { buildInteractables, promptFor, type Interactable } from './interactables';
 import { buildItemModel } from '../engine/itemModels';
-import { CELL, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, toCell, wp, zoneAt } from './map';
+import { CELL, STAIR_LAND, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, stairAt, stairOther, toCell, wp, zoneAt } from './map';
 import { lineOfSight } from './pathfinding';
 import { FAKE_OBJECTIVES, FILE_TEXT, NOTES, WALL_WRITINGS, WHISPERS } from './story';
 import { PLAYER_COLORS, type ChatMsg, type RoomInfo, type GameEvent, type ItemType, type LobbyPlayer, type MonsterNet, type PlayerNet, type ToClient, type ToHost, type WorldState } from './types';
@@ -174,7 +174,7 @@ export class Game {
   /** yıldırım parlaklığı (söner) ve gecikmeli gök gürültüsü */
   private lightning = 0; private lightningSeq: number[] = []; private lightningPow = 1;
   /** gece istatistikleri (sıralama tablosu) */
-  timesDowned = 0; private nightBadges: string[] = [];
+  timesDowned = 0; private stairH = -1; private basementHint = false; private nightBadges: string[] = [];
   private monBuf: Snap[] = []; private monSpd = 0;
   private monster: MonsterModel;
   private jsMonster: MonsterModel;
@@ -421,6 +421,7 @@ export class Game {
           this.remote.set(p.id, r);
         }
         r.tx = p.x; r.tz = p.z; r.tyaw = p.yaw;
+        if (Math.hypot(p.x - (r.buf[r.buf.length - 1]?.x ?? p.x), p.z - (r.buf[r.buf.length - 1]?.z ?? p.z)) > 6) { r.buf.length = 0; r.m.group.position.set(p.x, r.m.group.position.y, p.z); }   // merdiven sahanlığında öbür uca geçti
         pushSnap(r.buf, p.x, p.z, p.yaw);
       }
       pushSnap(this.monBuf, m.monster.x, m.monster.z, m.monster.yaw);
@@ -711,6 +712,22 @@ export class Game {
     this.sendHost({ t: 'shoot', yaw: this.yaw, pitch: this.pitch });
   }
 
+  /** merdiven boşluğu kapıları: bu uçtaki kapı, yakınında biri varsa kendiliğinden açılır */
+  private updateStairDoors(dt: number) {
+    const who: { x: number; z: number }[] = [{ x: this.pos.x, z: this.pos.z }];
+    for (const r of this.remote.values()) who.push({ x: r.m.group.position.x, z: r.m.group.position.z });
+    who.push({ x: this.monster.group.position.x, z: this.monster.group.position.z });
+    for (const s of this.level.stairwells) {
+      const d = s.top ? s.model.doorA : s.model.doorB;
+      const dx = s.cx * CELL + CELL, dz = s.cz * CELL + (s.top ? 0.63 : 1.87);
+      const near = who.some((p) => Math.hypot(p.x - dx, p.z - dz) < 1.8);
+      const tgt = near ? 1.5 : 0, prev = d.rotation.y;
+      d.rotation.y += (tgt - d.rotation.y) * Math.min(1, dt * (near ? 5 : 2.5));
+      if (prev < 0.05 && d.rotation.y >= 0.05) this.audio.creak(dx, dz);
+      if (prev > 0.12 && d.rotation.y <= 0.12 && !near) this.audio.clunk(dx, dz, false);
+    }
+  }
+
   private startJumpscare(fake = false) {
     this.js = { t: 0, fake };
     if (!fake) this.timesDowned++;
@@ -849,7 +866,9 @@ export class Game {
     this.cullFar(dt);
     if (!this.world.ended && this.world.stage > this.maxStage && this.world.stage <= 4 && this.mode === 'play') { this.maxStage = this.world.stage; this.pushMsg(`+15 Mimic puanı — ilerleme`, 'info', 3); }
     // bodrum: neredeyse zifiri karanlık, yoğun sis; merdivende kararma
-    const inB = this.camera.position.z > 25 * CELL ? 1 : 0;
+    // merdivende: aşağı indikçe bodrum karanlığı (iki uçta aynı → geçiş fark edilmez)
+    const inB = this.stairH >= 0 ? Math.max(0, Math.min(1, 1 - this.stairH / 3)) : this.camera.position.z > 25 * CELL ? 1 : 0;
+    this.updateStairDoors(dt);
     this.baseK += (inB - this.baseK) * Math.min(1, dt * 3);
     // şimşek: bina boyunca soğuk mavi bir an aydınlanma (bodrumda çok az)
     { const nowL = performance.now(); while (this.lightningSeq.length && nowL >= this.lightningSeq[0]) { this.lightningSeq.shift(); this.lightning = this.lightningPow * (0.7 + Math.random() * 0.3); } this.lightning = Math.max(0, this.lightning - dt * 7); }
@@ -1048,6 +1067,17 @@ export class Game {
     if (!this.hiddenIn && !this.dead && !this.vent) { this.pos.x += this.vel.x * dt; this.pos.z += this.vel.y * dt; this.collide(); }
     else if (this.hiddenIn) { this.pos.x = this.hiddenIn.x; this.pos.z = this.hiddenIn.z; }
     this.tMoved += Math.hypot(this.pos.x - ox, this.pos.z - oz);
+    // gerçek merdiven: basamak yüksekliği; sahanlıkta iki uç birebir aynı olduğu için öbür uca sessizce geçilir
+    {
+      let sh = stairAt(this.pos.x, this.pos.z);
+      if (sh && sh.u < STAIR_LAND && ((sh.top && sh.v > CELL / 2 + 0.12) || (!sh.top && sh.v < CELL / 2 - 0.12))) {
+        const o = stairOther(sh); this.pos.x = o.x; this.pos.z = o.z; sh = stairAt(this.pos.x, this.pos.z);
+        if (sh && !sh.top && !this.basementHint) { this.basementHint = true; this.pushMsg('Bodrum. Rutubet ve çürük et kokusu. Fenerin olmadan hiçbir şey göremezsin.', 'warn', 6); }
+      }
+      const ty = sh ? sh.y : 0;
+      this.pos.y = Math.abs(ty - this.pos.y) > 0.6 ? ty : this.pos.y + (ty - this.pos.y) * Math.min(1, dt * 14);
+      this.stairH = sh ? sh.h : -1;
+    }
 
     if (running) { this.stamina -= (15 / ch.staminaMul) * dt; if (this.stamina <= 0) { this.stamina = 0; this.exhausted = true; a.gasp(); } }
     else { this.stamina = Math.min(100, this.stamina + (moving ? 10 : 17) * dt); if (this.stamina > 30) this.exhausted = false; }
@@ -1096,7 +1126,7 @@ export class Game {
     this.sendTimer -= dt;
     if (this.sendTimer <= 0) {
       this.sendTimer = 1 / 20;
-      this.sendHost({ t: 'state', p: { x: this.pos.x, y: 0, z: this.pos.z, yaw: this.yaw, pitch: this.pitch, fl: this.flOn, run: running, crouch: this.crouch, moving: spd > 0.2, holding: this.holding } });
+      this.sendHost({ t: 'state', p: { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, pitch: this.pitch, fl: this.flOn, run: running, crouch: this.crouch, moving: spd > 0.2, holding: this.holding } });
     }
 
     // kamera
@@ -1123,7 +1153,7 @@ export class Game {
       this.lean += (-this.strafeIn * (running ? 0.03 : 0.018) - this.lean) * Math.min(1, dt * 6);
       let cx = this.pos.x + bobX, cz = this.pos.z;
       if (this.hiddenIn) { cx = this.hiddenIn.x + Math.sin(this.hiddenIn.face) * 0.12; cz = this.hiddenIn.z + Math.cos(this.hiddenIn.face) * 0.12; }
-      this.camera.position.set(cx, this.eye + bobY + breathe, cz);
+      this.camera.position.set(cx, this.pos.y + this.eye + bobY + breathe, cz);
       const sanRoll = this.sanity < 30 ? Math.sin(t * 0.7) * (30 - this.sanity) * 0.002 : 0;
       this.camera.rotation.set(this.camPitch, this.camYaw, this.downed ? 0.1 + Math.sin(this.bob) * 0.06 : sanRoll + this.lean + bobX * 0.5, 'YXZ');
       const F = this.settings.fov ?? 72;
@@ -1167,6 +1197,7 @@ export class Game {
       const px0 = g.position.x, pz0 = g.position.z;
       const ip = sampleSnap(r.buf);
       if (ip) { g.position.x = ip.x; g.position.z = ip.z; }
+      { const sy = stairAt(g.position.x, g.position.z)?.y ?? 0; g.position.y += (sy - g.position.y) * Math.min(1, dt * 12); if (Math.abs(sy - g.position.y) > 0.8) g.position.y = sy; }
       let dy = (ip ? ip.yaw : r.tyaw) - g.rotation.y; while (dy > Math.PI) dy -= Math.PI * 2; while (dy < -Math.PI) dy += Math.PI * 2;
       g.rotation.y += dy * Math.min(1, dt * 14);
       // yürüme/koşma animasyonu gerçek hıza göre (ağ titremesinde yürü-dur yapmaz)
@@ -1196,6 +1227,7 @@ export class Game {
     const mx0 = mg.position.x, mz0 = mg.position.z;
     if (mi) { mg.position.x = mi.x; mg.position.z = mi.z; }
     else { const mk = Math.min(1, dt * 8); mg.position.x += (this.monsterNet.x - mg.position.x) * mk; mg.position.z += (this.monsterNet.z - mg.position.z) * mk; }
+    mg.position.y = stairAt(mg.position.x, mg.position.z)?.y ?? 0;
     let my = (mi ? mi.yaw : this.monsterNet.yaw) - mg.rotation.y; while (my > Math.PI) my -= Math.PI * 2; while (my < -Math.PI) my += Math.PI * 2;
     mg.rotation.y += my * Math.min(1, dt * 12);
     const mv2 = dt > 0 ? Math.hypot(mg.position.x - mx0, mg.position.z - mz0) / dt : 0;

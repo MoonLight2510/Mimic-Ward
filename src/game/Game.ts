@@ -318,7 +318,7 @@ export class Game {
     this.dust = new THREE.Points(dg, new THREE.PointsMaterial({ map: dotTexture(), size: 0.014, color: '#d8d0c0', transparent: true, opacity: 0.4, depthWrite: false, blending: THREE.AdditiveBlending }));
     this.dust.frustumCulled = false; this.scene.add(this.dust);
 
-    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.lowGfx ? 0 : 4, !this.lowGfx, !this.lowGfx);
+    this.fx = new PostFX(this.renderer, this.scene, this.camera, this.lowGfx ? 0 : 4, !this.lowGfx, !this.lowGfx, !this.lowGfx && settings.quality >= 1.5);
     this.fx.setSize(container.clientWidth, container.clientHeight);
     if (this.touch) this.fx.bloom.enabled = false;
 

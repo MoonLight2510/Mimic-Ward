@@ -36,7 +36,8 @@ export class MenuScene {
   constructor(private host: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
     const touch = matchMedia('(pointer: coarse)').matches;
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1 : 1.5));
+    this.maxPr = Math.min(window.devicePixelRatio, touch ? 1 : 1.5); this.pr = this.maxPr;
+    this.renderer.setPixelRatio(this.pr);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     host.appendChild(this.renderer.domElement);
@@ -49,7 +50,7 @@ export class MenuScene {
     if (matchMedia('(pointer: coarse)').matches) liteLevel(lvl);
     for (let i = 0; i < 6; i++) { const l = new THREE.PointLight('#d8efe2', 0, 14, 1.5); this.scene.add(l); this.lights.push(l); }
     this.scene.add(this.monster.group);
-    preloadMonster().then(() => { const m = buildMonster(); if (m.faceY === undefined || !this.raf) return; this.scene.remove(this.monster.group); this.monster = m; this.scene.add(m.group); });
+    preloadMonster().then(() => { const m = buildMonster(); if (m.faceY === undefined || !this.raf) return; this.scene.remove(this.monster.group); this.monster = m; this.scene.add(m.group); this.precompile(); });
     this.scene.add(this.camera);
     // elde tutulan fener
     this.torch = new THREE.SpotLight('#ffe6c2', 22, 26, 0.42, 0.65, 1.5);
@@ -64,19 +65,37 @@ export class MenuScene {
     this.fx = new PostFX(this.renderer, this.scene, this.camera, 0, !matchMedia('(pointer: coarse)').matches);
     this.resize();
     window.addEventListener('resize', this.resize);
+    this.precompile();
     this.loop();
   }
+  /** gölgelendiricileri önceden derle: canavar ilk kez görünürken takılmasın */
+  private precompile() {
+    const v = this.monster.group.visible; this.monster.group.visible = true;
+    this.renderer.compileAsync(this.scene, this.camera).catch(() => {}).finally(() => { this.monster.group.visible = v; });
+  }
+  // uyarlanabilir çözünürlük
+  private pr = 1; private maxPr = 1; private fpsT = 0; private fpsN = 0; private sortT = 0;
+  private sorted: { f: ReturnType<typeof buildLevel>['fixtures'][number]; d: number }[] = [];
 
   private resize = () => {
     const w = this.host.clientWidth, h = this.host.clientHeight;
-    this.renderer.setSize(w, h); this.fx.setSize(w, h);
+    this.renderer.setPixelRatio(this.pr); this.renderer.setSize(w, h); this.fx.setSize(w, h);
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
 
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
-    const dt = Math.min(0.05, this.clock.getDelta());
+    if (document.hidden) { this.clock.getDelta(); return; }
+    const raw = this.clock.getDelta();
+    const dt = Math.min(0.05, raw);
     this.t += dt;
+    // menü ağır gelirse çözünürlüğü düşür
+    this.fpsT += raw; this.fpsN++;
+    if (this.fpsT > 1.5) {
+      const fps = this.fpsN / this.fpsT; this.fpsT = 0; this.fpsN = 0;
+      const np = fps < 40 ? Math.max(0.6, this.pr - 0.15) : fps > 57 ? Math.min(this.maxPr, this.pr + 0.1) : this.pr;
+      if (np !== this.pr) { this.pr = np; this.resize(); }
+    }
     let s = SHOTS[this.shot];
     let k = (this.t - this.shotStart) / s.dur;
     if (k >= 1) { this.shot = (this.shot + 1) % SHOTS.length; this.shotStart = this.t; s = SHOTS[this.shot]; k = 0; }
@@ -106,7 +125,9 @@ export class MenuScene {
     if (s.monster) { const mp = wp(s.monster[0], s.monster[1]); this.monster.group.position.set(mp[0], 0, mp[2]); this.monster.group.rotation.y = Math.atan2(p[0] - mp[0], p[2] - mp[2]); this.monster.update(t, dt, 0, false); }
     this.fx.set('uFear', showM ? 0.35 : 0.06);
     this.torch.intensity = (Math.random() < 0.01 ? 4 : 22) * (0.92 + Math.sin(t * 9) * 0.04);
-    const sorted = this.fixtures.filter((f) => f.kind !== 2).map((f) => ({ f, d: Math.hypot(f.x - p[0], f.z - p[2]) })).sort((a, b) => a.d - b.d);
+    this.sortT -= dt;
+    if (this.sortT <= 0) { this.sortT = 0.3; this.sorted = this.fixtures.filter((f) => f.kind !== 2).map((f) => ({ f, d: Math.hypot(f.x - p[0], f.z - p[2]) })).sort((a, b) => a.d - b.d); }
+    const sorted = this.sorted;
     this.lights.forEach((l, j) => { const s2 = sorted[j]; if (s2) { l.position.set(s2.f.x, WALL_H - 0.35, s2.f.z); l.intensity = s2.f.level * 10; } });
     // toz
     const arr = (this.dust.geometry.attributes.position as THREE.BufferAttribute).array as Float32Array;

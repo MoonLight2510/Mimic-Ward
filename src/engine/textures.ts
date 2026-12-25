@@ -85,7 +85,7 @@ function drips(g: CanvasRenderingContext2D, w: number, r: () => number, n: numbe
   }
 }
 
-export interface PBR { map: THREE.Texture; bump: THREE.Texture }
+export interface PBR { map: THREE.Texture; bump: THREE.Texture; rough?: THREE.Texture }
 
 export function wallTexture(seed = 1): PBR {
   const r = rng(seed); const S = 512;
@@ -140,7 +140,19 @@ export function floorTexture(seed = 2): PBR {
   blotches(g, S, S, r, 'rgba(40,30,15,0.35)', 18, 60);
   blotches(g, S, S, r, 'rgba(10,10,5,0.3)', 10, 30);
   noise(g, S, S, r, 0.2, 12000);
-  return { map: tex(c, true, true), bump: bumpFrom(c, false, true) };
+  // pürüzlülük: kuru kirli zemin (açık) + ıslak birikintiler ve derz çizgileri (koyu = parlak)
+  const rc = canvas(S); const rg = rc.g;
+  rg.fillStyle = '#9a9a9a'; rg.fillRect(0, 0, S, S);
+  for (let i = 0; i < 26; i++) {
+    const x = r() * S, y = r() * S, rad = 12 + r() * 55;
+    const gr = rg.createRadialGradient(x, y, 0, x, y, rad); gr.addColorStop(0, 'rgba(70,70,70,0.9)'); gr.addColorStop(0.7, 'rgba(85,85,85,0.5)'); gr.addColorStop(1, 'rgba(85,85,85,0)');
+    rg.fillStyle = gr; rg.beginPath(); rg.ellipse(x, y, rad, rad * (0.4 + r() * 0.6), r() * 3, 0, 7); rg.fill();
+  }
+  rg.fillStyle = 'rgba(200,200,200,0.5)';
+  for (let y = 0; y <= n; y++) rg.fillRect(0, y * ts - 2, S, 4);
+  for (let x = 0; x <= n; x++) rg.fillRect(x * ts - 2, 0, 4, S);
+  const rough = tex(rc.c, false, true);
+  return { map: tex(c, true, true), bump: bumpFrom(c, false, true), rough };
 }
 
 export function ceilingTexture(seed = 3): PBR {

@@ -5,6 +5,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
 
 const HorrorShader = {
   uniforms: {
@@ -54,6 +55,12 @@ const HorrorShader = {
       float l = dot(col, vec3(0.299, 0.587, 0.114));
       col = mix(col, vec3(l * 1.3, l * 0.25, l * 0.2), uDown * 0.85);
       if (uGlitch > 0.5 && rand(vec2(floor(uTime * 20.0))) > 0.8) col = vec3(1.0) - col; // negatif flaş
+      // sinematik renk: soğuk gölgeler, sıcak ışıklar, yumuşak kontrast
+      float lum = dot(col, vec3(0.2126, 0.7152, 0.0722));
+      col *= mix(vec3(0.9, 1.0, 1.06), vec3(1.05, 1.0, 0.93), smoothstep(0.02, 0.5, lum));
+      vec3 c1 = clamp(col, 0.0, 1.0);
+      col += (c1 * c1 * (3.0 - 2.0 * c1) - c1) * 0.12;
+      col = max(col, vec3(0.0));
       col = mix(col, uFlashColor, uFlash);
       col *= 1.0 - uBlack;
       gl_FragColor = vec4(col, 1.0);
@@ -69,7 +76,8 @@ export class PostFX {
   bloom: UnrealBloomPass;
   fxaa: ShaderPass;
   private renderer: THREE.WebGLRenderer;
-  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 0, bloom = true, aa = true) {
+  ao: GTAOPass | null = null;
+  constructor(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, samples = 0, bloom = true, aa = true, ao = false) {
     this.renderer = renderer;
     // MSAA: ince ayrıntılar (gözler, parmaklar, saçlar) titreşmesin
     const sz = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -78,6 +86,13 @@ export class PostFX {
       : new EffectComposer(renderer);
     this.composer.addPass(new RenderPass(scene, camera));
     const s = renderer.getSize(new THREE.Vector2());
+    if (ao) {
+      this.ao = new GTAOPass(scene, camera, s.x, s.y);
+      this.ao.updateGtaoMaterial({ radius: 0.6, distanceExponent: 1.4, thickness: 1.2, scale: 1, samples: 12 });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+      this.ao.blendIntensity = 0.9;
+      this.composer.addPass(this.ao);
+    }
     this.bloom = new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), 0.32, 0.45, 0.92);
     this.bloom.enabled = bloom;
     if (bloom) this.composer.addPass(this.bloom);
@@ -92,7 +107,7 @@ export class PostFX {
     const pr = this.renderer.getPixelRatio();
     (this.fxaa.material.uniforms.resolution.value as THREE.Vector2).set(1 / (w * pr), 1 / (h * pr));
   }
-  setSize(w: number, h: number) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); this.bloom.resolution.set(w / 2, h / 2); this.updateFxaa(w, h); }
+  setSize(w: number, h: number) { this.composer.setPixelRatio(this.renderer.getPixelRatio()); this.composer.setSize(w, h); this.ao?.setSize(w * this.renderer.getPixelRatio(), h * this.renderer.getPixelRatio()); this.bloom.resolution.set(w / 2, h / 2); this.updateFxaa(w, h); }
   set(name: FxUniform, v: number) { this.pass.uniforms[name].value = v; }
   flashColor(r: number, g: number, b: number) { (this.pass.uniforms.uFlashColor.value as THREE.Color).setRGB(r, g, b); }
   render() { this.composer.render(); }

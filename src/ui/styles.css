@@ -845,3 +845,11 @@ html, body { overscroll-behavior: none; }
 .acc-btn i { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-style: normal; background: #8e1512; font-size: 14px; }
 .acc-btn.on { border-color: rgba(255,255,255,0.18); } .acc-btn:hover { border-color: var(--red); }
 @media (max-width: 900px), (max-height: 560px) { .acc-btn { right: calc(var(--sr) + 128px); font-size: 12px; padding: 4px 10px 4px 4px; } .acc-btn i { width: 24px; height: 24px; } }
+
+/* kozmetik kartları: stüdyo zemini, çekim kartı doldurur */
+.ck-card { background: radial-gradient(ellipse 75% 60% at 50% 38%, #3a3d40 0%, #212325 55%, #121314 100%); }
+.ck-card img { inset: 0 0 22px; width: 100%; height: calc(100% - 22px); object-fit: cover; transition: transform 0.25s; }
+.ck-card:hover img { transform: scale(1.06); }
+.ck-card::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(180deg, transparent 55%, rgba(0,0,0,0.75) 100%); }
+.ck-card .ck-name, .ck-card .ck-price, .ck-card .ck-check, .ck-card .ck-lockv { z-index: 2; }
+.ck-card.lock img { filter: brightness(0.3) grayscale(1) blur(1px); }

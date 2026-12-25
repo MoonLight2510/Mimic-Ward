@@ -14,7 +14,7 @@ function Thumb({ c, char, lo }: { c: Cosmetic; char: number; lo: Loadout }) {
   useEffect(() => {
     let alive = true;
     if (c.slot === 'outfit') charThumb(char, encodeLoadout({ ...DEFAULTS, outfit: c.id }), false, (x) => alive && setU(x));
-    else if (!c.id.startsWith('none')) accThumb(c.slot, c.id, (x) => alive && setU(x));
+    else if (!c.id.startsWith('none')) accThumb(c.slot, c.id, char, (x) => alive && setU(x));
     return () => { alive = false; };
   }, [c.id, char]); // eslint-disable-line react-hooks/exhaustive-deps
   void lo;

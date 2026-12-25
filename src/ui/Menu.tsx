@@ -102,7 +102,8 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
         <div className="m-foot">v0.4 · kulaklık önerilir</div>
       </div>
 
-      {panel && (
+      {panel === 'cosmetic' && <Cosmetics char={settings.char} onChar={(id) => set('char', id)} onClose={() => setPanel('')} name={settings.name} onNav={(p) => setPanel(p)} />}
+      {panel && panel !== 'cosmetic' && (
         <div className={`m-panel ${panel === 'char' ? 'wide' : ''}`}>
           <button className="close" onClick={() => setPanel('')}>✕</button>
           {panel === 'play' && (
@@ -125,7 +126,6 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
               {busy && <div className="hint blink">Sinyal aranıyor...</div>}
             </div>
           )}
-          {panel === 'cosmetic' && <Cosmetics char={settings.char} onChar={(id) => set('char', id)} />}
           {panel === 'char' && (
             <>
               <h3>KARAKTER SEÇ</h3>

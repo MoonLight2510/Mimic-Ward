@@ -1,28 +1,76 @@
-// Oyuncu profili: Mimic puanı, satın alınan ve giyilen kıyafetler (tarayıcıda saklanır)
-export interface Outfit { id: string; name: string; desc: string; price: number; tint: [number, number, number]; amt: number; gloss?: number }
+// Oyuncu profili: Mimic puanı, seviye, satın alınan ve kuşanılan kozmetikler (tarayıcıda saklanır)
+export type Slot = 'outfit' | 'eyes' | 'head';
+export type Rarity = 'Yaygın' | 'Nadir' | 'Destansı' | 'Efsanevi';
+export interface Cosmetic {
+  id: string; slot: Slot; name: string; desc: string; price: number; rarity: Rarity;
+  /** yalnızca bu karakterler (boşsa herkes) */
+  chars?: number[];
+  /** gerekli seviye (toplam puan / 100 + 1) */
+  level?: number;
+  /** kıyafet gövdesi: erkek / kadın kaynak model */
+  body?: { m?: string; f?: string };
+}
 
-export const OUTFITS: Outfit[] = [
-  { id: 'default', name: 'Varsayılan', desc: 'Kapatma gecesi giydiğin.', price: 0, tint: [1, 1, 1], amt: 0 },
-  { id: 'blood', name: 'Kanlı', desc: 'Birinin kanı. Belki seninki.', price: 150, tint: [0.22, 0.012, 0.01], amt: 0.95 },
-  { id: 'night', name: 'Gece Mavisi', desc: 'Koyu lacivert nöbet kıyafeti.', price: 200, tint: [0.03, 0.05, 0.16], amt: 0.95 },
-  { id: 'olive', name: 'Asker Yeşili', desc: 'Eski sığınak deposundan.', price: 250, tint: [0.09, 0.11, 0.045], amt: 0.95 },
-  { id: 'ash', name: 'Kül', desc: 'Fırının önünde bulundu.', price: 350, tint: [0.32, 0.31, 0.29], amt: 0.95 },
-  { id: 'shadow', name: 'Gölge', desc: 'Karanlıkta görünmez gibi.', price: 450, tint: [0.035, 0.035, 0.04], amt: 0.95 },
-  { id: 'ghost', name: 'Hayalet', desc: 'Soluk, kemik beyazı.', price: 500, tint: [0.92, 0.9, 0.84], amt: 0.85 },
-  { id: 'rust', name: 'Pas', desc: 'Kazan dairesinin rengi.', price: 650, tint: [0.26, 0.09, 0.03], amt: 0.95 },
-  { id: 'gold', name: 'Altın Nöbetçi', desc: 'Gerçek bir hayatta kalan için.', price: 1200, tint: [0.85, 0.62, 0.18], amt: 0.9, gloss: 1 },
+export const COSMETICS: Cosmetic[] = [
+  // ---- kıyafetler (gerçek gövde değişimi)
+  { id: 'default', slot: 'outfit', name: 'Görev Kıyafeti', desc: 'Kapatma gecesi giydiğin kıyafet.', price: 0, rarity: 'Yaygın' },
+  { id: 'track', slot: 'outfit', name: 'Eşofman Takımı', desc: 'Sabah yürüyüşüne çıkmış gibi. Kaçarken de rahat.', price: 300, rarity: 'Nadir', body: { m: 'track_m', f: 'track_f' } },
+  { id: 'street', slot: 'outfit', name: 'Sokak Kıyafeti', desc: 'Kapüşon / deri ceket. Nöbet dışı.', price: 450, rarity: 'Nadir', body: { m: 'street_m', f: 'street_f' } },
+  { id: 'suit', slot: 'outfit', name: 'Takım Elbise', desc: 'Ölüme bile şık git.', price: 800, rarity: 'Destansı', body: { m: 'suit_m', f: 'suit_f' } },
+  { id: 'football', slot: 'outfit', name: 'Futbol Forması', desc: 'Maç bitti, hastanede uyandın.', price: 650, rarity: 'Destansı', chars: [1, 2, 3], body: { m: 'football_m' } },
+  { id: 'chef', slot: 'outfit', name: 'Aşçı Önlüğü', desc: 'Hastane yemekhanesinden kaçtın.', price: 650, rarity: 'Destansı', chars: [0], body: { f: 'chef_f' } },
+  // ---- gözlük / yüz
+  { id: 'none_e', slot: 'eyes', name: 'Yok', desc: 'Yüzün çıplak.', price: 0, rarity: 'Yaygın' },
+  { id: 'nerd', slot: 'eyes', name: 'İnek Gözlüğü', desc: 'Kalın, siyah çerçeve. Bantlı.', price: 120, rarity: 'Yaygın' },
+  { id: 'sun', slot: 'eyes', name: 'Güneş Gözlüğü', desc: 'Karanlıkta güneş gözlüğü. Cesur.', price: 200, rarity: 'Nadir' },
+  { id: 'heart', slot: 'eyes', name: 'Kalp Gözlük', desc: 'Nöbetçi\'ye âşık mısın?', price: 250, rarity: 'Nadir' },
+  { id: 'groucho', slot: 'eyes', name: 'Bıyıklı Gözlük', desc: 'Sahte burun, sahte bıyık. Kimse tanımaz.', price: 350, rarity: 'Destansı' },
+  { id: 'pixel', slot: 'eyes', name: 'Piksel Gözlük', desc: 'Deal with it.', price: 500, rarity: 'Destansı', level: 5 },
+  { id: 'clown', slot: 'eyes', name: 'Palyaço Burnu', desc: 'Korku oyununda palyaço. Daha korkunç.', price: 300, rarity: 'Nadir' },
+  // ---- şapka
+  { id: 'none_h', slot: 'head', name: 'Yok', desc: 'Başın açık.', price: 0, rarity: 'Yaygın' },
+  { id: 'party', slot: 'head', name: 'Parti Şapkası', desc: 'Kimin doğum günü? Senin ölüm günün.', price: 150, rarity: 'Yaygın' },
+  { id: 'cowboy', slot: 'head', name: 'Kovboy Şapkası', desc: 'Bu hastane ikimize dar.', price: 300, rarity: 'Nadir' },
+  { id: 'propeller', slot: 'head', name: 'Pervaneli Şapka', desc: 'Koştukça döner.', price: 400, rarity: 'Destansı' },
+  { id: 'bunny', slot: 'head', name: 'Tavşan Kulakları', desc: 'Pembe ve tüylü.', price: 350, rarity: 'Destansı' },
+  { id: 'crown', slot: 'head', name: 'Altın Taç', desc: 'Gecenin hayatta kalan kralı.', price: 1500, rarity: 'Efsanevi', level: 10 },
 ];
-export const outfitOf = (id?: string) => OUTFITS.find((o) => o.id === id) ?? OUTFITS[0];
+export const cosmeticOf = (id?: string) => COSMETICS.find((c) => c.id === id);
+export const DEFAULTS: Record<Slot, string> = { outfit: 'default', eyes: 'none_e', head: 'none_h' };
 
-export interface Profile { points: number; total: number; owned: string[]; equipped: Record<number, string> }
-const KEY = 'mw-profile-v1';
+export interface Loadout { outfit: string; eyes: string; head: string }
+export interface Profile { points: number; total: number; owned: string[]; equipped: Record<number, Loadout> }
+const KEY = 'mw-profile-v2';
+const FREE = ['default', 'none_e', 'none_h'];
+
+export const levelOf = (total: number) => Math.floor(total / 100) + 1;
+
 export function loadProfile(): Profile {
-  try { const p = JSON.parse(localStorage.getItem(KEY) || 'null'); if (p) return { points: 0, total: 0, owned: ['default'], equipped: {}, ...p }; } catch { /* */ }
-  return { points: 0, total: 0, owned: ['default'], equipped: {} };
+  try {
+    const p = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (p) return { points: 0, total: 0, owned: [...FREE], equipped: {}, ...p };
+    // eski sürüm (renk boyaları): harcanan puanı geri ver
+    const old = JSON.parse(localStorage.getItem('mw-profile-v1') || 'null');
+    if (old) {
+      const prices: Record<string, number> = { blood: 150, night: 200, olive: 250, ash: 350, shadow: 450, ghost: 500, rust: 650, gold: 1200 };
+      const refund = (old.owned ?? []).reduce((a: number, id: string) => a + (prices[id] ?? 0), 0);
+      const np: Profile = { points: (old.points ?? 0) + refund, total: old.total ?? 0, owned: [...FREE], equipped: {} };
+      localStorage.setItem(KEY, JSON.stringify(np)); return np;
+    }
+  } catch { /* */ }
+  return { points: 0, total: 0, owned: [...FREE], equipped: {} };
 }
 export function saveProfile(p: Profile) { localStorage.setItem(KEY, JSON.stringify(p)); window.dispatchEvent(new Event('mw-profile')); }
 export function addPoints(n: number) { const p = loadProfile(); p.points += n; p.total += n; saveProfile(p); return p; }
-export function equippedOutfit(char: number) { return loadProfile().equipped[char] ?? 'default'; }
+export function loadoutOf(char: number): Loadout { return { ...DEFAULTS, ...(loadProfile().equipped[char] ?? {}) }; }
+/** ağda tek metin: "kıyafet|gözlük|şapka" */
+export const encodeLoadout = (l: Loadout) => `${l.outfit}|${l.eyes}|${l.head}`;
+export function decodeLoadout(s?: string): Loadout {
+  const [outfit, eyes, head] = (s ?? '').split('|');
+  return { outfit: cosmeticOf(outfit)?.slot === 'outfit' ? outfit : 'default', eyes: cosmeticOf(eyes)?.slot === 'eyes' ? eyes : 'none_e', head: cosmeticOf(head)?.slot === 'head' ? head : 'none_h' };
+}
+/** eski çağrılar için: karakterin kuşandığı kozmetik metni */
+export const equippedOutfit = (char: number) => encodeLoadout(loadoutOf(char));
 
 /** gece sonu puanı */
 export function scoreNight(o: { stage: number; notes: number; escaped: boolean; teamEscaped: boolean; revives: number; diff: string; route?: string }) {

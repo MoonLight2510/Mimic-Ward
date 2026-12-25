@@ -5,6 +5,7 @@ import { buildLevel, liteLevel, type Level } from '../engine/level';
 import { buildMonster, buildPlayer, buildViewGun, buildViewHands, type MonsterModel, type PlayerModel } from '../engine/models';
 import { PostFX } from '../engine/postfx';
 import { preloadMonster } from '../engine/skinned';
+import { preloadLoadout } from '../engine/cosmetics3d';
 import { beamTexture, bloodTextTexture, dotTexture } from '../engine/textures';
 import type { ClientNet, HostNet, Voice } from '../net/Net';
 import { charOf, type CharacterDef } from './characters';
@@ -395,7 +396,14 @@ export class Game {
         }
         let r = this.remote.get(p.id);
         if (!r) {
-          const m2 = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4], this.lobby.find((l) => l.id === p.id)?.outfit);
+          const enc = this.lobby.find((l) => l.id === p.id)?.outfit;
+          const m2 = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4], enc);
+          if (m2.cosReady === false) preloadLoadout(p.char ?? 0, enc).then(() => {
+            const rr = this.remote.get(p.id); if (!rr || this.disposed) return;
+            const nm = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4], enc);
+            nm.group.position.copy(rr.m.group.position); nm.group.rotation.copy(rr.m.group.rotation);
+            this.scene.remove(rr.m.group); this.scene.add(nm.group); rr.m = nm;
+          });
           this.scene.add(m2.group);
           r = { m: m2, tx: p.x, tz: p.z, tyaw: p.yaw, stepAcc: 0, lx: p.x, lz: p.z, buf: [], spd: 0 };
           m2.group.position.set(p.x, 0, p.z);

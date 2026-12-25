@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildLevel, liteLevel } from './level';
 import { buildCharacter, type PlayerModel } from './models';
 import { charsReady, preloadCharacters } from './skinned';
+import { preloadLoadout } from './cosmetics3d';
 import { PostFX } from './postfx';
 import { dotTexture } from './textures';
 import { buildInteractables } from '../game/interactables';
@@ -81,6 +82,7 @@ export class LobbyScene {
     s.spot.intensity = char >= 0 ? 34 : 0;
     if (char < 0) return;
     const m = buildCharacter(char, { outfit }); m.flash.intensity = 0;
+    if (m.cosReady === false) preloadLoadout(char, outfit).then(() => { if (!this.disposed && s.char === char && s.outfit === outfit) { s.char = -1; this.setSlot(i, char, outfit); } });
     m.group.position.copy(BASE).add(new THREE.Vector3(SLOT_X[i], 0, (i === 1 || i === 2) ? 0.25 : 0));
     m.group.rotation.y = Math.PI + (i - 1.5) * -0.12;   // kameraya dönük, hafif içe
     for (let k = 0; k < 10; k++) m.update(0.1 + s.seed * 0.01, false, false, false, false, -0.55);

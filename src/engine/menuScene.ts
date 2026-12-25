@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { buildLevel, liteLevel } from './level';
 import { buildMonster, buildCharacter } from './models';
 import { charsReady, preloadCharacters, preloadMonster } from './skinned';
+import { preloadLoadout } from './cosmetics3d';
 import { PostFX } from './postfx';
 import { dotTexture } from './textures';
 import { buildInteractables } from '../game/interactables';
@@ -156,7 +157,7 @@ export class CharPreview {
   private update: ((dt: number) => void) | null = null;
   private raf = 0;
   private clock = new THREE.Clock();
-  private rot = 0.4;
+  private rot = 0.4; private tAcc = 0;
 
   constructor(private host: HTMLElement) {
     const touch = matchMedia('(pointer: coarse)').matches;
@@ -182,6 +183,8 @@ export class CharPreview {
     if (this.model) this.scene.remove(this.model);
     const m = buildCharacter(id, { outfit });
     m.flash.intensity = 0;
+    if (m.cosReady === false) preloadLoadout(id, outfit).then(() => { if (this.cur === id && this.curOut === outfit && !this.disposed) this.setChar(id, outfit); });
+    this.curOut = outfit;
     this.model = m.group; this.update = (dt) => m.update(dt, false, false, false, false, -0.3);
     this.model.rotation.y = this.rot;
     this.scene.add(this.model);
@@ -193,10 +196,10 @@ export class CharPreview {
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
     const dt = Math.min(0.05, this.clock.getDelta());
-    this.rot += dt * 0.5;
+    this.tAcc += dt; this.rot = Math.sin(this.tAcc * 0.45) * 0.7;   // önü görünsün diye hafifçe salınır
     if (this.model) { this.model.rotation.y = this.rot + Math.PI; this.update?.(dt); }
     this.renderer.render(this.scene, this.camera);
   };
-  private cur = -1; private disposed = false;
+  private cur = -1; private curOut: string | undefined; private disposed = false;
   dispose() { this.disposed = true; cancelAnimationFrame(this.raf); window.removeEventListener('resize', this.resize); this.renderer.dispose(); this.renderer.domElement.remove(); }
 }

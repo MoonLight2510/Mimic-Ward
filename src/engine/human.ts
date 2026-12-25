@@ -7,6 +7,8 @@ export interface PlayerModel {
   group: THREE.Group;
   flash: THREE.SpotLight;
   flashLens: THREE.Mesh;
+  /** kozmetik kıyafeti yüklendi mi (değilse yüklenince yeniden kurulmalı) */
+  cosReady?: boolean;
   update(dt: number, moving: boolean, run: boolean, crouch: boolean, downed: boolean, pitch: number): void;
 }
 

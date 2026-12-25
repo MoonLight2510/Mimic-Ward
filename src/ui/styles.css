@@ -761,3 +761,61 @@ html, body { overscroll-behavior: none; }
 .cos-act button:disabled { opacity: 0.45; cursor: not-allowed; }
 .cos-act small { color: #9a9e98; }
 @media (max-width: 900px), (max-height: 520px) { .cos { grid-template-columns: 1fr; } .cos-prev { height: 180px; } .cos-list { max-height: none; } }
+
+/* ================= KOZMETİK EKRANI (v0.16) ================= */
+.ck { position: fixed; inset: 0; z-index: 20; color: #e8e6df; font-family: var(--ui); }
+.ck-bgshade { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(5,6,7,0.96) 0%, rgba(5,6,7,0.88) 46%, rgba(5,6,7,0.25) 70%, rgba(5,6,7,0.55) 100%); }
+.ck-top { position: absolute; left: 0; right: 0; top: 0; height: 64px; display: flex; align-items: center; gap: 26px; padding: 0 calc(var(--sr) + 22px) 0 calc(var(--sl) + 28px); background: rgba(8,8,9,0.92); border-bottom: 1px solid rgba(255,255,255,0.07); z-index: 2; }
+.ck-logo { font: 400 32px var(--display); letter-spacing: 0.03em; white-space: nowrap; } .ck-logo span { color: #c8221f; }
+.ck-top nav { display: flex; height: 100%; flex: 1; }
+.ck-top nav button { background: none; border: none; color: #a9ada6; font: 600 15px var(--ui); padding: 0 18px; cursor: pointer; height: 100%; }
+.ck-top nav button:hover { color: #fff; }
+.ck-top nav button.on { background: linear-gradient(180deg, #8e1512, #5c0c0a); color: #fff; border-bottom: 3px solid #ff3a30; }
+.ck-coins { padding: 8px 16px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); font: 700 17px var(--ui); color: #f0c040; white-space: nowrap; }
+.ck-user { display: flex; align-items: center; gap: 10px; } .ck-user b { display: block; font-size: 15px; } .ck-user small { color: #8d918b; font-size: 11px; }
+.ck-ava { width: 42px; height: 42px; border-radius: 50%; overflow: hidden; background: #1a1d1e; border: 1px solid rgba(255,255,255,0.15); }
+.ck-ava img { width: 100%; height: 100%; object-fit: cover; }
+.ck-chars { position: absolute; left: calc(var(--sl) + 22px); top: 86px; bottom: 90px; width: 190px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; z-index: 2; }
+.ck-char { position: relative; height: 140px; flex-shrink: 0; border-radius: 4px; overflow: hidden; background: #121415; border: 2px solid rgba(255,255,255,0.08); cursor: pointer; padding: 0; }
+.ck-char img { width: 100%; height: 100%; object-fit: cover; }
+.ck-char span { position: absolute; left: 8px; bottom: 7px; font: 700 13px var(--ui); color: #ccc; text-shadow: 0 1px 4px #000; }
+.ck-char span i { font-style: normal; }
+.ck-char.on { border-color: #e0262a; box-shadow: 0 0 0 1px #e0262a, inset 0 0 40px rgba(200,20,20,0.35); }
+.ck-grid-wrap { position: absolute; left: calc(var(--sl) + 232px); top: 86px; bottom: 90px; width: min(560px, 38vw); background: rgba(14,15,16,0.9); border: 1px solid rgba(255,255,255,0.07); border-radius: 4px; padding: 18px 20px; display: flex; flex-direction: column; z-index: 2; }
+.ck-title { font: 700 21px var(--ui); margin-bottom: 12px; } .ck-title i { font-style: normal; margin-right: 6px; }
+.ck-tabs { display: flex; gap: 6px; margin-bottom: 14px; }
+.ck-tabs button { padding: 7px 12px; border-radius: 6px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); color: #bbb; font: 600 13px var(--ui); cursor: pointer; }
+.ck-tabs button.on { background: #8e1512; border-color: #ff4a3a; color: #fff; }
+.ck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); grid-auto-rows: 150px; gap: 12px; overflow-y: auto; align-content: start; padding: 3px; }
+.ck-card { position: relative; height: 150px; border-radius: 4px; background: linear-gradient(180deg, #1d2021, #0f1011); border: 2px solid rgba(255,255,255,0.08); cursor: pointer; padding: 0; overflow: hidden; }
+.ck-card::before { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--rc); opacity: 0.8; }
+.ck-card img { position: absolute; inset: 4px 4px 26px; width: calc(100% - 8px); height: calc(100% - 30px); object-fit: contain; }
+.ck-card.sel { border-color: #e0262a; box-shadow: 0 0 0 1px #e0262a; }
+.ck-card.lock img { filter: brightness(0.25) grayscale(1); }
+.ck-check { position: absolute; right: 5px; top: 5px; width: 22px; height: 22px; border-radius: 4px; background: #c8221f; color: #fff; font: 700 13px/22px var(--ui); text-align: center; }
+.ck-price { position: absolute; left: 0; right: 0; bottom: 22px; text-align: center; font: 700 13px var(--ui); color: #f0c040; text-shadow: 0 1px 3px #000; }
+.ck-lockv { position: absolute; inset: 0 0 22px; display: flex; align-items: center; justify-content: center; text-align: center; font: 700 14px var(--ui); color: #ccc; }
+.ck-name { position: absolute; left: 4px; right: 4px; bottom: 5px; font: 600 11.5px var(--ui); color: #d6d6d0; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-none { position: absolute; inset: 0 0 24px; display: flex; align-items: center; justify-content: center; font-size: 34px; color: #555; }
+.ck-load { position: absolute; inset: 20px 20px 40px; border-radius: 4px; background: linear-gradient(90deg, #1a1c1d, #24272a, #1a1c1d); background-size: 200% 100%; animation: ckload 1.2s linear infinite; }
+@keyframes ckload { to { background-position: -200% 0; } }
+.ck-prev { position: absolute; left: calc(var(--sl) + 232px + min(560px, 38vw) + 6px); right: calc(var(--sr) + 330px); top: 64px; bottom: 0; z-index: 1; }
+.ck-info { position: absolute; right: calc(var(--sr) + 28px); top: 42%; width: 300px; background: rgba(14,15,16,0.88); border: 1px solid rgba(255,255,255,0.08); border-radius: 4px; padding: 16px 20px; z-index: 2; }
+.ck-info h3 { margin: 0; font: 700 23px var(--ui); } .ck-rar { font: 700 16px var(--ui); margin: 4px 0 10px; }
+.ck-info p { margin: 0; color: #c9ccc6; line-height: 1.5; font-size: 14.5px; } .ck-info small { display: block; margin-top: 10px; color: #8d918b; font-size: 11.5px; }
+.ck-act { position: absolute; right: calc(var(--sr) + 28px); bottom: 64px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; z-index: 2; }
+.ck-act button { min-width: 270px; padding: 16px 22px; border-radius: 4px; background: #8e1512; border: 1px solid #ff4a3a; color: #fff; font: 700 19px var(--ui); cursor: pointer; }
+.ck-act button.done { background: rgba(60,62,64,0.9); border-color: rgba(255,255,255,0.25); color: #ddd; }
+.ck-act button.buy { background: linear-gradient(180deg, #b8861c, #7a5408); border-color: #ffd060; }
+.ck-act button:disabled:not(.done) { opacity: 0.5; cursor: not-allowed; }
+.ck-act small { color: #9a9e98; }
+.ck-back { position: absolute; left: calc(var(--sl) + 22px); bottom: calc(var(--sb) + 12px); padding: 11px 22px; border-radius: 4px; background: rgba(14,15,16,0.9); border: 1px solid rgba(255,255,255,0.12); color: #ddd; font: 600 16px var(--ui); cursor: pointer; z-index: 2; }
+.ck-hint { position: absolute; left: calc(var(--sl) + 232px); bottom: calc(var(--sb) + 22px); color: #7d817b; font-size: 12px; z-index: 2; }
+@media (max-width: 900px), (max-height: 560px) {
+  .ck-top { height: 46px; gap: 12px; } .ck-logo { font-size: 22px; } .ck-top nav button { padding: 0 9px; font-size: 12px; } .ck-coins { padding: 5px 10px; font-size: 14px; } .ck-user small { display: none; }
+  .ck-chars { top: 54px; bottom: 54px; width: 92px; gap: 6px; } .ck-char { height: 80px; } .ck-char span { font-size: 10px; }
+  .ck-grid-wrap { left: calc(var(--sl) + 110px); top: 54px; bottom: 54px; width: 40vw; padding: 10px 12px; } .ck-title { font-size: 14px; margin-bottom: 6px; } .ck-tabs button { padding: 5px 8px; font-size: 11px; }
+  .ck-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); grid-auto-rows: 104px; gap: 7px; } .ck-card { height: 104px; }
+  .ck-prev { top: 46px; left: calc(var(--sl) + 110px + 40vw); right: calc(var(--sr) + 205px); } .ck-info { top: 54px; width: 200px; padding: 10px 12px; } .ck-info h3 { font-size: 16px; } .ck-info p { font-size: 12px; }
+  .ck-act { bottom: 10px; } .ck-act button { min-width: 180px; padding: 10px 14px; font-size: 14px; } .ck-hint { display: none; } .ck-back { bottom: 8px; padding: 7px 14px; font-size: 13px; }
+}

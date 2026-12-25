@@ -90,11 +90,13 @@ async function pull(u: User): Promise<Account> {
   return toAcc(u, d.name);
 }
 
-/** seviye mi elle değişti, toplam mı? toplam bu cihazdakiyle aynıysa ve seviye uymuyorsa seviye değiştirilmiştir */
+/** veritabanında level elle değiştirildiyse toplam puanı o seviyeye çek */
 function resolveTotal(d: { total?: number; level?: number }, localTotal: number) {
   const tot = Math.max(0, Math.round(Number(d.total ?? localTotal)));
   const lv = Math.round(Number(d.level ?? 0));
-  if (lv >= 1 && lv !== levelOf(tot) && tot === localTotal) return (lv - 1) * 100 + (tot % 100);
+  void localTotal;
+  // oyun level'ı hep toplamla uyumlu yazar; uyumsuzsa level elle değiştirilmiştir -> level esas
+  if (lv >= 1 && lv !== levelOf(tot)) return (lv - 1) * 100 + (tot % 100);
   return tot;
 }
 

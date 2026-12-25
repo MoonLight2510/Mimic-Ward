@@ -231,11 +231,11 @@ export function buildProceduralMonster(): MonsterModel {
 import { buildCharacter as buildProcedural, type PlayerModel } from './human';
 import { buildSkinned, buildSkinnedMonster } from './skinned';
 /** Önce gerçek iskeletli modeli dene; yüklenmediyse prosedürel modele dön */
-export const buildCharacter = (charId: number, opts: { label?: string; labelColor?: string } = {}): PlayerModel => buildSkinned(charId, opts) ?? buildProcedural(charId, opts);
+export const buildCharacter = (charId: number, opts: { label?: string; labelColor?: string; outfit?: string } = {}): PlayerModel => buildSkinned(charId, opts) ?? buildProcedural(charId, opts);
 function lathe(points: [number, number][], seg = 20) { return new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), seg); }
 export type { PlayerModel };
 
-export const buildPlayer = (charId: number, name: string, color: string) => buildCharacter(charId, { label: name, labelColor: color });
+export const buildPlayer = (charId: number, name: string, color: string, outfit?: string) => buildCharacter(charId, { label: name, labelColor: color, outfit });
 
 // ======================================================================
 //  1. ŞAHIS: gerçekçi el feneri + el, kurusıkı tabanca

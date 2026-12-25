@@ -61,7 +61,7 @@ export interface WorldState {
   time: number;
 }
 
-export interface LobbyPlayer { id: string; name: string; color: number; char: number; bot?: boolean; ready?: boolean }
+export interface LobbyPlayer { id: string; name: string; color: number; char: number; bot?: boolean; ready?: boolean; outfit?: string }
 export type Difficulty = 'easy' | 'normal' | 'hard';
 export interface RoomInfo { name: string; diff: Difficulty }
 export interface ChatMsg { id: string; name: string; color: number; text: string; sys?: boolean }
@@ -88,8 +88,8 @@ export type GameEvent =
   | { e: 'gate'; x: number; z: number };
 
 export type ToHost =
-  | { t: 'hello'; name: string; char: number }
-  | { t: 'char'; char: number }
+  | { t: 'hello'; name: string; char: number; outfit?: string }
+  | { t: 'char'; char: number; outfit?: string }
   | { t: 'state'; p: Pick<PlayerNet, 'x' | 'y' | 'z' | 'yaw' | 'pitch' | 'fl' | 'run' | 'crouch' | 'moving' | 'holding'> }
   | { t: 'interact'; id: string }
   | { t: 'revive'; target: string }

@@ -11,6 +11,7 @@ import { charOf, type CharacterDef } from './characters';
 import { CinematicPlayer, INTRO, TRAILER, type Shot } from './cinematic';
 import { deathShots } from './deathEndings';
 import { keysOf, type Bind } from './keys';
+import { addPoints, scoreNight } from './profile';
 import { BLEED_OUT, GATE_TIME, HostSim, initialWorld, setDifficulty } from './HostSim';
 import { buildInteractables, promptFor, type Interactable } from './interactables';
 import { buildItemModel } from '../engine/itemModels';
@@ -52,7 +53,7 @@ export interface HudState {
   file: string | null;
   note: { title: string; body: string } | null;
   found: { item: ItemType; label: string; id: number } | null;
-  ended: null | { escaped: boolean; reason: 'escape' | 'wipe'; escapedNames: string[]; leftNames: string[]; all: boolean; time: number; notes: number; canRestart: boolean; restarting: boolean };
+  ended: null | { route?: string; score: { parts: [string, number][]; mul: number; sum: number } | null; escaped: boolean; reason: 'escape' | 'wipe'; escapedNames: string[]; leftNames: string[]; all: boolean; time: number; notes: number; canRestart: boolean; restarting: boolean };
   dead: boolean;
   escapedWait: boolean;
   gate: number | null;
@@ -169,6 +170,7 @@ export class Game {
   private lightPool: THREE.PointLight[] = [];
   /** telefon / düşük ayar: ağır efektler kapalı */
   private lowGfx = false;
+  private scoreShown = false; private maxStage = 1; private revivesDone = 0; private nightScore: ReturnType<typeof scoreNight> | null = null;
   private stairFade = 0; private baseK = 0; private hemi: THREE.HemisphereLight | null = null; private amb: THREE.AmbientLight | null = null; private fogBase = 0.05;
   private itemMeshes = new Map<string, THREE.Object3D>();
   /**
@@ -393,7 +395,7 @@ export class Game {
         }
         let r = this.remote.get(p.id);
         if (!r) {
-          const m2 = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4]);
+          const m2 = buildPlayer(p.char ?? 0, p.name, PLAYER_COLORS[p.color % 4], this.lobby.find((l) => l.id === p.id)?.outfit);
           this.scene.add(m2.group);
           r = { m: m2, tx: p.x, tz: p.z, tyaw: p.yaw, stepAcc: 0, lx: p.x, lz: p.z, buf: [], spd: 0 };
           m2.group.position.set(p.x, 0, p.z);
@@ -422,6 +424,7 @@ export class Game {
         else { const p = this.snapPlayers.get(ev.pid); if (p) a.distantScream(p.x, p.z); this.pushMsg(`${p?.name ?? 'Biri'} yakalandı! Yanına gidip E'ye basılı tut.`, 'warn', 6); }
         break;
       case 'revived':
+        if (ev.by === this.myId && ev.pid !== this.myId) { this.revivesDone++; this.pushMsg('+15 Mimic puanı — arkadaşını kurtardın', 'info', 3); }
         if (ev.pid === this.myId) { this.downed = false; this.pushMsg('Biri seni sarstı. Ayağa kalktın.', 'info', 4); }
         break;
       case 'died':
@@ -813,6 +816,7 @@ export class Game {
     this.sim?.tick(dt);
     this.update(dt, t);
     this.cullFar(dt);
+    if (!this.world.ended && this.world.stage > this.maxStage && this.world.stage <= 4 && this.mode === 'play') { this.maxStage = this.world.stage; this.pushMsg(`+15 Mimic puanı — ilerleme`, 'info', 3); }
     // bodrum: neredeyse zifiri karanlık, yoğun sis; merdivende kararma
     const inB = this.camera.position.z > 25 * CELL ? 1 : 0;
     this.baseK += (inB - this.baseK) * Math.min(1, dt * 3);
@@ -948,6 +952,13 @@ export class Game {
     // jumpscare bitmeden bitiş sinematiği başlamasın
     if (this.world.ended && this.mode === 'play' && !this.endingStarted && !this.cine && !(this.js && !this.js.fake)) {
       this.endingStarted = true; this.endingCine = true;
+      // gece sonu: Mimic puanı
+      if (!this.nightScore) {
+        const e = this.world.ended!;
+        this.nightScore = scoreNight({ stage: e.escaped.includes(this.myId) ? 4 : this.maxStage, notes: this.world.notes.length, escaped: e.escaped.includes(this.myId), teamEscaped: e.escaped.length > 0,
+          revives: this.revivesDone, diff: this.room.diff, route: this.world.escapeRoute });
+        if (this.nightScore.sum > 0) addPoints(this.nightScore.sum);
+      }
       this.leaveHide(); this.flOn = false; this.js = null; this.jsMonster.group.visible = false;
       this.fx.set('uDown', 0); this.fx.set('uFlash', 0); this.fx.set('uGlitch', 0);
       if (document.pointerLockElement) document.exitPointerLock();
@@ -957,6 +968,7 @@ export class Game {
     }
     if (this.cine) { this.updateCinematic(dt, t); return; }
     if (this.endingDone) {
+      if (this.world.ended?.reason === 'wipe' && this.nightScore && !this.scoreShown) { this.scoreShown = true; if (this.nightScore.sum > 0) this.pushMsg(`+${this.nightScore.sum} Mimic puanı`, 'info', 4); }
       if (this.world.ended?.reason === 'wipe' && this.role !== 'client') { this.restartTimer += dt; if (this.restartTimer > 1.0) { this.restart(); return; } }
       this.fx.set('uTime', t); this.updateDust(dt);
       this.hudTimer -= dt; if (this.hudTimer <= 0) { this.hudTimer = 0.2; this.emitHud(null, 0); }
@@ -1628,7 +1640,7 @@ export class Game {
       note: this.noteOpen,
       found: this.found,
       ended: w.ended && this.mode === 'play' ? {
-        escaped: w.ended.escaped.includes(this.myId), reason: w.ended.reason,
+        escaped: w.ended.escaped.includes(this.myId), reason: w.ended.reason, score: this.nightScore, route: w.escapeRoute,
         escapedNames: w.ended.escaped.map(nameOf), leftNames: w.ended.left.map(nameOf), all: w.ended.left.length === 0 && w.ended.escaped.length > 0,
         time: w.ended.time, notes: w.notes.length, canRestart: this.role !== 'client', restarting: w.ended.reason === 'wipe',
       } : null,

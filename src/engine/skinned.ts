@@ -5,6 +5,7 @@ import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { clone as skClone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { labelTexture } from './textures';
 import type { PlayerModel } from './human';
+import { outfitOf } from '../game/profile';
 
 const FILES = ['nurse', 'tech', 'patient', 'doctor'];
 interface Base { scene: THREE.Group; clips: Record<'idle' | 'walk' | 'run' | 'crouch', THREE.AnimationClip> }
@@ -34,7 +35,29 @@ function glowTex() {
   _glow = new THREE.CanvasTexture(c); _glow.colorSpace = THREE.SRGBColorSpace; return _glow;
 }
 
-export function buildSkinned(charId: number, opts: { label?: string; labelColor?: string } = {}): PlayerModel | null {
+/** kıyafet rengi: gövde dokusunda ten olmayan (ten tonu dışındaki) pikselleri seçilen renge boyar */
+function applyOutfit(m: THREE.MeshStandardMaterial, outfit?: string) {
+  const o = outfitOf(outfit); if (!o.amt) return;
+  m.userData.outfit = o.id;
+  if (o.gloss) { m.metalness = 0.55; m.roughness = 0.35; }
+  m.onBeforeCompile = (sh) => { 
+    sh.uniforms.uTint = { value: new THREE.Color(...o.tint) }; sh.uniforms.uAmt = { value: o.amt };
+    sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform vec3 uTint; uniform float uAmt;\nvec3 rgb2hsv(vec3 c){vec4 K=vec4(0.,-1./3.,2./3.,-1.);vec4 p=mix(vec4(c.bg,K.wz),vec4(c.gb,K.xy),step(c.b,c.g));vec4 q=mix(vec4(p.xyw,c.r),vec4(c.r,p.yzx),step(p.x,c.r));float d=q.x-min(q.w,q.y);return vec3(abs(q.z+(q.w-q.y)/(6.*d+1e-10)),d/(q.x+1e-10),q.x);}')
+      .replace('#include <map_fragment>', `#include <map_fragment>
+        {
+          vec3 hsv = rgb2hsv(diffuseColor.rgb);
+          // ten: turuncu-pembe ton, orta doygunluk
+          float skin = smoothstep(0.0, 0.03, hsv.x) * (1.0 - smoothstep(0.1, 0.14, hsv.x)) * smoothstep(0.22, 0.32, hsv.y) * (1.0 - smoothstep(0.65, 0.8, hsv.y)) * smoothstep(0.18, 0.3, hsv.z);
+          skin = max(skin, (1.0 - smoothstep(0.94, 0.98, hsv.x)) > 0.0 ? 0.0 : 0.0);
+          float l = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
+          vec3 dyed = uTint * (0.12 + pow(l, 1.4) * 0.75);
+          diffuseColor.rgb = mix(diffuseColor.rgb, dyed, min(1.0, uAmt * 1.1) * (1.0 - skin));
+        }`);
+  };
+  m.customProgramCacheKey = () => 'outfit-' + o.id;
+}
+
+export function buildSkinned(charId: number, opts: { label?: string; labelColor?: string; outfit?: string } = {}): PlayerModel | null {
   const base = bases[((charId % 4) + 4) % 4];
   if (!base) return null;
   const g = new THREE.Group();
@@ -50,6 +73,7 @@ export function buildSkinned(charId: number, opts: { label?: string; labelColor?
       const c = (mt as THREE.MeshStandardMaterial).clone();
       // kirpik/saç kartları: kesik alfa titriyor → yumuşak karışım
       if (c.alphaTest > 0) { c.transparent = true; c.alphaTest = 0.08; c.depthWrite = false; }
+      if (/body|helmet|tools|stetoskop/.test(c.name) && opts.outfit) applyOutfit(c, opts.outfit);
       return c;
     });
     m.material = Array.isArray(m.material) ? mats : mats[0];

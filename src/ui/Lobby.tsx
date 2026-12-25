@@ -44,7 +44,7 @@ export function Lobby(p: Props) {
     const tm = setTimeout(() => { try { setShot(sc.snapshot()); } catch { /* */ } }, 1500);
     return () => { clearTimeout(tm); sc.dispose(); };
   }, []);
-  useEffect(() => { scene.current?.setPlayers(session.players.map((pl) => pl.char)); }, [session.players]);
+  useEffect(() => { scene.current?.setPlayers(session.players.map((pl) => pl.char), session.players.map((pl) => pl.outfit)); }, [session.players]);
   useEffect(() => { logRef.current?.scrollTo(0, 1e6); }, [session.chat?.length]);
 
   const copy = (txt: string, what: string) => { navigator.clipboard?.writeText(txt).catch(() => {}); setCopied(what); setTimeout(() => setCopied(''), 1600); };

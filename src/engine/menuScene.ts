@@ -163,11 +163,11 @@ export class CharPreview {
     this.renderer = new THREE.WebGLRenderer({ antialias: !touch, alpha: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, touch ? 1.25 : 2));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.3;
+    this.renderer.toneMappingExposure = 1.05;
     host.appendChild(this.renderer.domElement);
     this.camera.position.set(0, 1.25, 4.6); this.camera.lookAt(0, 0.95, 0);
     this.scene.add(new THREE.HemisphereLight('#8aa0aa', '#1a1412', 0.7));
-    const key = new THREE.SpotLight('#ffe8cc', 40, 12, 0.5, 0.6, 1.2); key.position.set(1.5, 3.5, 2.5); key.target.position.set(0, 1, 0); this.scene.add(key, key.target);
+    const key = new THREE.SpotLight('#ffe8cc', 22, 12, 0.5, 0.6, 1.2); key.position.set(1.5, 3.5, 2.5); key.target.position.set(0, 1, 0); this.scene.add(key, key.target);
     const rim = new THREE.PointLight('#5a9aff', 8, 6); rim.position.set(-1.5, 2, -1.5); this.scene.add(rim);
     const red = new THREE.PointLight('#ff3020', 4, 5); red.position.set(1.5, 0.5, -1); this.scene.add(red);
     const floor = new THREE.Mesh(new THREE.CircleGeometry(1.2, 40), new THREE.MeshStandardMaterial({ color: '#1a1d1e', roughness: 0.3, metalness: 0.3 }));
@@ -176,11 +176,11 @@ export class CharPreview {
     window.addEventListener('resize', this.resize);
     this.loop();
   }
-  setChar(id: number) {
-    if (!charsReady()) preloadCharacters().then(() => { if (charsReady() && this.cur === id && !this.disposed) this.setChar(id); });
+  setChar(id: number, outfit?: string) {
+    if (!charsReady()) preloadCharacters().then(() => { if (charsReady() && this.cur === id && !this.disposed) this.setChar(id, outfit); });
     this.cur = id;
     if (this.model) this.scene.remove(this.model);
-    const m = buildCharacter(id);
+    const m = buildCharacter(id, { outfit });
     m.flash.intensity = 0;
     this.model = m.group; this.update = (dt) => m.update(dt, false, false, false, false, -0.3);
     this.model.rotation.y = this.rot;

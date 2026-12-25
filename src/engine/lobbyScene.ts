@@ -21,7 +21,7 @@ export class LobbyScene {
   private raf = 0;
   private clock = new THREE.Clock();
   private t = 0;
-  private slots: { char: number; m: PlayerModel | null; spot: THREE.SpotLight; seed: number }[] = [];
+  private slots: { char: number; outfit?: string; m: PlayerModel | null; spot: THREE.SpotLight; seed: number }[] = [];
   private lamp: { mat: THREE.MeshStandardMaterial; light: THREE.PointLight };
   private dust: THREE.Points;
   private disposed = false;
@@ -66,26 +66,27 @@ export class LobbyScene {
     this.camera.lookAt(BASE.x, 1.05, BASE.z);
     this.fx = new PostFX(this.renderer, this.scene, this.camera, 0, !touch, !touch);
     this.fx.set('uFear', 0.12);
-    if (!charsReady()) preloadCharacters().then(() => { if (this.disposed) return; this.slots.forEach((s) => { const c = s.char; s.char = -1; this.setSlot(this.slots.indexOf(s), c); }); });
+    if (!charsReady()) preloadCharacters().then(() => { if (this.disposed) return; this.slots.forEach((s) => { const c = s.char, o = s.outfit; s.char = -1; this.setSlot(this.slots.indexOf(s), c, o); }); });
     this.resize();
     window.addEventListener('resize', this.resize);
     this.loop();
   }
 
   /** yuvaya karakter koy (-1: boş) */
-  setSlot(i: number, char: number) {
-    const s = this.slots[i]; if (!s || s.char === char) return;
+  setSlot(i: number, char: number, outfit?: string) {
+    const s = this.slots[i]; if (!s || (s.char === char && s.outfit === outfit)) return;
+    s.outfit = outfit;
     if (s.m) { this.scene.remove(s.m.group); s.m = null; }
     s.char = char;
     s.spot.intensity = char >= 0 ? 34 : 0;
     if (char < 0) return;
-    const m = buildCharacter(char); m.flash.intensity = 0;
+    const m = buildCharacter(char, { outfit }); m.flash.intensity = 0;
     m.group.position.copy(BASE).add(new THREE.Vector3(SLOT_X[i], 0, (i === 1 || i === 2) ? 0.25 : 0));
     m.group.rotation.y = Math.PI + (i - 1.5) * -0.12;   // kameraya dönük, hafif içe
     for (let k = 0; k < 10; k++) m.update(0.1 + s.seed * 0.01, false, false, false, false, -0.55);
     this.scene.add(m.group); s.m = m;
   }
-  setPlayers(chars: number[]) { for (let i = 0; i < 4; i++) this.setSlot(i, chars[i] ?? -1); }
+  setPlayers(chars: number[], outfits: (string | undefined)[] = []) { for (let i = 0; i < 4; i++) this.setSlot(i, chars[i] ?? -1, outfits[i]); }
 
   /** oda önizlemesi (sağ paneldeki küçük resim): kırmızı ışıklı koridor */
   snapshot(): string {

@@ -4,6 +4,8 @@ import { CHARACTERS } from '../game/characters';
 import { MenuScene } from '../engine/menuScene';
 import { CharacterSelect } from './CharacterSelect';
 import { SettingsPanel } from './SettingsPanel';
+import { Cosmetics } from './Cosmetics';
+import { loadProfile } from '../game/profile';
 import { enterFullscreen, isFullscreen, isIPhone, isStandalone, toggleFullscreen } from './fullscreen';
 import { IosTip } from './IosTip';
 import { ICONS, Icon } from './TouchControls';
@@ -36,7 +38,7 @@ const HOWTO = [
   { n: '!', t: 'Ölüm', d: 'Yakalanınca yere düşer, sürünürsün. 30 saniye içinde bir arkadaşın seni kaldırmazsa ölürsün. Ayakta kimse kalmazsa Nöbetçi hepinizi bitirir ve gece baştan başlar. Kaçmak için herkesin hayatta olması gerekmez.' },
 ];
 
-type Panel = '' | 'play' | 'char' | 'how' | 'settings';
+type Panel = '' | 'play' | 'char' | 'cosmetic' | 'how' | 'settings';
 
 interface Props {
   settings: Settings; setSettings: (s: Settings) => void; busy: boolean; error: string;
@@ -58,6 +60,8 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
   const bg = useRef<HTMLDivElement>(null);
   const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setSettings({ ...settings, [k]: v });
   const ch = CHARACTERS[settings.char];
+  const [points, setPoints] = useState(() => loadProfile().points);
+  useEffect(() => { const f = () => setPoints(loadProfile().points); window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f); }, []);
 
   useEffect(() => {
     let scene: MenuScene | null = null;
@@ -87,6 +91,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
         <nav className="nav">
           <NavBtn id="play" label="OYNA" sub="Oda kur, katıl ya da yalnız gir" />
           <NavBtn id="char" label="KARAKTER" sub={`${ch.name} · ${ch.role}`} />
+          <NavBtn id="cosmetic" label="KOZMETİK" sub={`${points} Mimic puanı · kıyafetler`} />
           <NavBtn id="how" label="NASIL OYNANIR" sub="Görevler ve kontroller" />
           <NavBtn id="settings" label="AYARLAR" sub="Görüntü, ses, rehber" />
         </nav>
@@ -120,6 +125,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
               {busy && <div className="hint blink">Sinyal aranıyor...</div>}
             </div>
           )}
+          {panel === 'cosmetic' && <Cosmetics char={settings.char} onChar={(id) => set('char', id)} />}
           {panel === 'char' && (
             <>
               <h3>KARAKTER SEÇ</h3>

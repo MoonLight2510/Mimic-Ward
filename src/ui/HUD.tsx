@@ -271,7 +271,7 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
           <p>
             {s.ended.escaped
               ? s.ended.all
-                ? 'Ana kapıdan avluya, avludan karanlık yola koştunuz. Arkanızda Çamlıca Sanatoryumu sessizce bekliyor.'
+                ? (s.ended.route === 'sewer' ? 'Leş kokulu, karanlık kanalizasyon tünelinden sürünerek çıktınız. Arkanızda Çamlıca Sanatoryumu sessizce bekliyor.' : 'Ana kapıdan avluya, avludan karanlık yola koştunuz. Arkanızda Çamlıca Sanatoryumu sessizce bekliyor.')
                 : `Sen kurtuldun. ${s.ended.leftNames.join(', ')} içeride kaldı — Nöbetçi'nin göğsünde yeni bir yüz olacak.`
               : `${s.ended.escapedNames.join(', ')} kaçtı. Sen içeride kaldın. Nöbetçi artık senin sesinle konuşuyor.`}
           </p>
@@ -281,6 +281,12 @@ export function HUD({ s, onResume, onExit, onRetry, onSkip, onReadNote, code, tr
             <div><small>GERİDE KALANLAR</small><b>{s.ended.leftNames.join(', ') || '—'}</b></div>
             <div><small>NOTLAR</small><b>{s.ended.notes}/{NOTES.length}</b></div>
           </div>
+          {s.ended.score && (
+            <div className="end-points">
+              <div className="ep-total">+{s.ended.score.sum} <span>MIMIC PUANI</span></div>
+              <div className="ep-parts">{s.ended.score.parts.map(([k, v]) => <span key={k}>{k} +{v}</span>)}{s.ended.score.mul !== 1 && <span>Zorluk ×{s.ended.score.mul}</span>}</div>
+            </div>
+          )}
           <div className="menu-buttons">
             {s.ended.canRestart && onRetry ? <button className="primary" onClick={onRetry}>YENİ GECE</button> : <span className="hint">Oda sahibinin yeni geceyi başlatması bekleniyor...</span>}
             <button onClick={onExit}>ANA MENÜ</button>

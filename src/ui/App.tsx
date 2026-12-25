@@ -3,6 +3,7 @@ import { ClientNet, HostNet, Voice, makeRoomCode } from '../net/Net';
 import type { ChatMsg, LobbyPlayer, RoomInfo, ToClient } from '../game/types';
 import type { Settings } from '../game/Game';
 import { loadSettings, saveSettings } from './settings';
+import { equippedOutfit } from '../game/profile';
 import { charOf } from '../game/characters';
 import { Menu } from './Menu';
 import { Lobby } from './Lobby';
@@ -85,7 +86,7 @@ function AppInner() {
       const id = await net.open(code);
       const voice = await setupVoice(net, settings.mic);
       const room: RoomInfo = { name: `${settings.name}'in Odası`, diff: 'normal' };
-      const s: Session = { role: 'host', code, myId: id, players: [{ id, name: settings.name, color: 0, char: settings.char }], net, voice, room, chat: [sysMsg(`Oda kuruldu. Kod: ${code}`)] };
+      const s: Session = { role: 'host', code, myId: id, players: [{ id, name: settings.name, color: 0, char: settings.char, outfit: equippedOutfit(settings.char) }], net, voice, room, chat: [sysMsg(`Oda kuruldu. Kod: ${code}`)] };
       net.onMessage = (from, m) => {
         const cur = sessRef.current; if (!cur) return;
         if (m.t === 'hello') {
@@ -93,7 +94,7 @@ function AppInner() {
           const used = new Set(cur.players.map((p) => p.color));
           const color = [0, 1, 2, 3].find((c) => !used.has(c)) ?? 0;
           const name = m.name.slice(0, 18) || 'Hasta';
-          const players = [...cur.players.filter((p) => p.id !== from), { id: from, name, color, char: m.char ?? 0 }];
+          const players = [...cur.players.filter((p) => p.id !== from), { id: from, name, color, char: m.char ?? 0, outfit: m.outfit }];
           net.send(from, { t: 'welcome', you: from, color });
           net.send(from, { t: 'room', room: cur.room! });
           for (const cm of (cur.chat ?? []).slice(-20)) net.send(from, { t: 'chat', msg: cm });
@@ -101,7 +102,7 @@ function AppInner() {
           const j = sysMsg(`${name} odaya katıldı.`); net.broadcast({ t: 'chat', msg: j });
           setSession((x) => (x ? { ...x, players, chat: [...(x.chat ?? []), j] } : x));
         } else if (m.t === 'char') {
-          const players = cur.players.map((p) => (p.id === from ? { ...p, char: m.char } : p));
+          const players = cur.players.map((p) => (p.id === from ? { ...p, char: m.char, outfit: m.outfit } : p));
           net.broadcast({ t: 'lobby', players });
           setSession({ ...cur, players });
         } else if (m.t === 'ready') {
@@ -144,7 +145,7 @@ function AppInner() {
         else if (m.t === 'full') { setError('Oda dolu ya da oyun başlamış.'); leave(); }
       };
       net.onClose = () => { setError('Oda sahibi odadan çıktı. Oda kapandı.'); leave(); };
-      net.send({ t: 'hello', name: settings.name, char: settings.char });
+      net.send({ t: 'hello', name: settings.name, char: settings.char, outfit: equippedOutfit(settings.char) });
       setSession(s); setScreen('lobby');
     } catch (e: any) {
       net.close();
@@ -177,7 +178,7 @@ function AppInner() {
   }
 
   function solo(withBot: boolean) {
-    const players: LobbyPlayer[] = [{ id: 'me', name: settings.name, color: 0, char: settings.char }];
+    const players: LobbyPlayer[] = [{ id: 'me', name: settings.name, color: 0, char: settings.char, outfit: equippedOutfit(settings.char) }];
     if (withBot) players.push({ id: 'bot-1', name: botName((settings.char + 1) % 4), color: 1, char: (settings.char + 1) % 4, bot: true });
     setSession({ role: 'solo', code: 'SOLO', myId: 'me', players, net: null, voice: null });
     setGameKey((k) => k + 1);
@@ -194,10 +195,10 @@ function AppInner() {
     setSettings({ ...settings, char });
     const cur = sessRef.current; if (!cur) return;
     if (cur.role === 'host') {
-      const players = cur.players.map((p) => (p.id === cur.myId ? { ...p, char } : p));
+      const players = cur.players.map((p) => (p.id === cur.myId ? { ...p, char, outfit: equippedOutfit(char) } : p));
       (cur.net as HostNet).broadcast({ t: 'lobby', players });
       setSession({ ...cur, players });
-    } else if (cur.role === 'client') (cur.net as ClientNet).send({ t: 'char', char });
+    } else if (cur.role === 'client') (cur.net as ClientNet).send({ t: 'char', char, outfit: equippedOutfit(char) });
   }
 
   function addBot() {

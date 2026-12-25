@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { gunMesh } from './gunModel';
 import { fabricTexture, knurlTexture, labelTexture, paleSkinTexture, tatteredTexture } from './textures';
 import { charOf } from '../game/characters';
 
@@ -284,6 +285,9 @@ export function buildViewGun(skinColor = '#c9a88e'): THREE.Group {
   const gr = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.09, 0.04), grip); gr.position.set(0, -0.04, 0.03); gr.rotation.x = -0.25; g.add(gr);
   const guard = new THREE.Mesh(new THREE.TorusGeometry(0.016, 0.003, 6, 12, Math.PI), metal); guard.position.set(0, -0.006, -0.012); guard.rotation.set(0, Math.PI / 2, Math.PI); g.add(guard);
   const sight = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.006, 0.006), metal); sight.position.set(0, 0.049, -0.1); g.add(sight);
+  // gerçek model gelince basit gövdeyi gizle
+  const simple = [...g.children];
+  gunMesh((real) => { for (const c of simple) c.visible = false; real.position.set(0, 0.03, -0.01); real.scale.setScalar(0.9); g.add(real); });
   const hand = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.08, 0.07), skin); hand.position.set(0.004, -0.045, 0.04); hand.rotation.x = -0.25; g.add(hand);
   const wrist = new THREE.Mesh(cap(0.03, 0.12, 10), skin); wrist.rotation.x = Math.PI / 2; wrist.position.set(0.004, -0.07, 0.13); g.add(wrist);
   return g;

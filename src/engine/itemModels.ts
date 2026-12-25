@@ -1,6 +1,7 @@
 // Kapların içinde görünen küçük eşya modelleri (açınca görürsün, E ile alırsın)
 import * as THREE from 'three';
 import type { ItemType } from '../game/types';
+import { bulletMesh, gunMesh } from './gunModel';
 
 const box = (x: number, y: number, z: number) => new THREE.BoxGeometry(x, y, z);
 const cyl = (a: number, b: number, h: number, s = 12) => new THREE.CylinderGeometry(a, b, h, s);
@@ -52,11 +53,15 @@ export function buildItemModel(item: ItemType): THREE.Group | null {
       add(cyl(0.008, 0.008, 0.04, 8), M.steel, 0.1, 0.064, 0, 0, 0, Math.PI / 2);
       add(box(0.02, 0.004, 0.02), M.dark, 0.0, 0.038, 0);
       g.rotation.z = Math.PI / 2; g.position.y = 0.012;
-      const w = new THREE.Group(); w.add(g); w.rotation.x = 0; return w;
+      const w = new THREE.Group(); w.add(g); w.rotation.x = 0;
+      // gerçek tabanca: yan yatmış
+      gunMesh((real) => { g.visible = false; real.rotation.set(0, 0.5, Math.PI / 2); real.scale.setScalar(0.8); real.position.y = 0.012; w.add(real); });
+      return w;
     }
     case 'ammo': {
       add(box(0.07, 0.035, 0.045), M.green, 0, 0.018, 0);
-      for (let i = 0; i < 3; i++) { add(cyl(0.007, 0.007, 0.04, 8), M.rubber, -0.05 + i * 0.016, 0.008, 0.04, 0, 0, Math.PI / 2); add(cyl(0.0075, 0.0075, 0.01, 8), M.brass, -0.03 + i * 0.016, 0.008, 0.04, 0, 0, Math.PI / 2); }
+      // gerçek mermiler kutunun önünde
+      bulletMesh((b) => { for (let i = 0; i < 3; i++) { const m = b.clone(true); m.rotation.set(0, 0.3 + i * 0.4, 0); m.position.set(-0.03 + i * 0.03, 0.005, 0.05 + (i % 2) * 0.01); g.add(m); } const up = b.clone(true); up.rotation.x = -Math.PI / 2; up.position.set(0.055, 0.0145, 0.045); g.add(up); });
       break;
     }
     case 'battery': {

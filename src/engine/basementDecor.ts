@@ -237,18 +237,58 @@ export function buildBasementDecor(root: THREE.Group, addCol: (x: number, z: num
     const slime = new THREE.Mesh(new THREE.CircleGeometry(1.3, 20), new THREE.MeshStandardMaterial({ color: '#141a0c', roughness: 0.08, transparent: true, opacity: 0.7, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 }));
     slime.rotation.x = -Math.PI / 2; slime.position.set(c.x, 0.011, c.z); root.add(slime);
   }
-  // ---- merdivenler (görsel): üstte kazan dairesinde aşağı inen boşluk + korkuluk, altta yukarı çıkan basamaklar
+  // ---- merdivenler (görsel): üstte aşağı inen karanlık boşluk + korkuluk + tabela, altta yukarı çıkan basamaklar
   {
-    const t = cellCenter(5, 19);
-    const pit = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 0.9, CELL * 0.9), new THREE.MeshBasicMaterial({ color: '#000' }));
-    pit.rotation.x = -Math.PI / 2; pit.position.set(t.x, 0.014, t.z); root.add(pit);
-    for (let i = 0; i < 5; i++) { const s = new THREE.Mesh(box(CELL * 0.85, 0.02, 0.06), new THREE.MeshStandardMaterial({ color: '#3a3833', roughness: 0.9 })); s.position.set(t.x, 0.016, t.z - CELL * 0.4 + i * 0.24); root.add(s); }
-    for (const sx of [-1, 1]) {
-      const rail = new THREE.Mesh(cyl(0.025, 0.025, CELL * 0.9, 8), rust); rail.rotation.x = Math.PI / 2; rail.position.set(t.x + sx * CELL * 0.45, 0.95, t.z); root.add(rail);
-      for (const dz of [-0.45, 0.45]) { const post = new THREE.Mesh(cyl(0.025, 0.025, 0.95, 8), rust); post.position.set(t.x + sx * CELL * 0.45, 0.475, t.z + dz * CELL); root.add(post); }
-    }
-    const b = cellCenter(2, 27);
-    for (let i = 0; i < 9; i++) { const s = new THREE.Mesh(box(CELL * 0.9, 0.2, 0.3), new THREE.MeshStandardMaterial({ color: '#3d3a34', roughness: 0.95 })); s.position.set(b.x - CELL / 2 + 0.15 + i * 0.27, 0.1 + i * 0.2, b.z); s.scale.y = 1 + i; s.position.y = (0.2 * (i + 1)) / 2; root.add(s); }
+    const stepMat = new THREE.MeshStandardMaterial({ color: '#3d3a34', roughness: 0.95 });
+    const sign = (text: string, sub: string) => canvasTex(256, 128, (g) => {
+      g.fillStyle = '#0d3a1c'; g.fillRect(0, 0, 256, 128); g.strokeStyle = '#d8e8d0'; g.lineWidth = 6; g.strokeRect(6, 6, 244, 116);
+      g.fillStyle = '#e8f4e0'; g.font = 'bold 50px Arial'; g.textAlign = 'center'; g.fillText(text, 128, 62); g.font = 'bold 26px Arial'; g.fillText(sub, 128, 104);
+      g.fillStyle = 'rgba(60,10,5,0.55)'; for (let i = 0; i < 14; i++) g.fillRect(150 + Math.random() * 90, 60 + Math.random() * 60, 3, 6 + Math.random() * 16);
+    });
+    const addSign = (x: number, y: number, z: number, ry: number, text: string, sub: string) => {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.31), new THREE.MeshStandardMaterial({ map: sign(text, sub), emissive: '#ffffff', emissiveMap: sign(text, sub), emissiveIntensity: 0.55, roughness: 0.6 }));
+      m.position.set(x, y, z); m.rotation.y = ry; root.add(m);
+    };
+    /** üst ağız: open = girişin olduğu yön (+x) — korkuluklar diğer üç kenarda */
+    const top = (cx: number, cz: number, railAlongX: boolean) => {
+      const t = cellCenter(cx, cz);
+      const pit = new THREE.Mesh(new THREE.PlaneGeometry(CELL * 0.9, CELL * 0.9), new THREE.MeshBasicMaterial({ color: '#000' }));
+      pit.rotation.x = -Math.PI / 2; pit.position.set(t.x, 0.014, t.z); root.add(pit);
+      // aşağı inen basamak kenarları (karanlığa doğru)
+      for (let i = 0; i < 6; i++) {
+        const s = new THREE.Mesh(box(railAlongX ? 0.06 : CELL * 0.85, 0.02, railAlongX ? CELL * 0.85 : 0.06), new THREE.MeshStandardMaterial({ color: '#4a463e', roughness: 0.9 }));
+        if (railAlongX) s.position.set(t.x + CELL * 0.4 - i * 0.2, 0.016 - i * 0.004, t.z); else s.position.set(t.x, 0.016, t.z - CELL * 0.4 + i * 0.24);
+        root.add(s);
+      }
+      for (const sd of [-1, 1]) {
+        const rail = new THREE.Mesh(cyl(0.025, 0.025, CELL * 0.9, 8), rust);
+        if (railAlongX) { rail.rotation.z = Math.PI / 2; rail.position.set(t.x, 0.95, t.z + sd * CELL * 0.45); } else { rail.rotation.x = Math.PI / 2; rail.position.set(t.x + sd * CELL * 0.45, 0.95, t.z); }
+        root.add(rail);
+        for (const d of [-0.45, 0.45]) {
+          const post = new THREE.Mesh(cyl(0.025, 0.025, 0.95, 8), rust);
+          if (railAlongX) post.position.set(t.x + d * CELL, 0.475, t.z + sd * CELL * 0.45); else post.position.set(t.x + sd * CELL * 0.45, 0.475, t.z + d * CELL);
+          root.add(post);
+        }
+      }
+      return t;
+    };
+    /** alt uç: duvara doğru yükselen basamaklar (dir = -1: batıya doğru yükselir) */
+    const bottom = (cx: number, cz: number, dir: number) => {
+      const b = cellCenter(cx, cz);
+      for (let i = 0; i < 9; i++) { const s = new THREE.Mesh(box(0.3, 0.2 * (i + 1), CELL * 0.9), stepMat); s.position.set(b.x - dir * (CELL / 2 - 0.15) + dir * i * 0.27, (0.2 * (i + 1)) / 2, b.z); root.add(s); }
+      return b;
+    };
+    // 1) ana koridor batı ucu ↔ bodrum koridoru (en kolay bulunan giriş)
+    const t1 = top(1, 8, true);
+    addSign(t1.x - CELL / 2 + 0.02, 1.85, t1.z, Math.PI / 2, 'BODRUM ↓', 'B1 · MORG · ARŞİV');
+    // girişi koridordan da görünsün diye: koridor duvarında ok
+    addSign(cellCenter(6, 8).x, 2.1, cellCenter(6, 8).z - CELL / 2 + 0.02, 0, '◄ BODRUM', 'MERDİVEN');
+    const b1 = bottom(1, 30, -1);
+    addSign(b1.x - CELL / 2 + 0.02, 2.0, b1.z, Math.PI / 2, 'ZEMİN ↑', 'ÇIKIŞ · KORİDOR');
+    // 2) kazan dairesi ↔ merdiven sahanlığı
+    const t2 = top(5, 19, false);
+    addSign(t2.x - CELL / 2 + 0.02, 1.85, t2.z, Math.PI / 2, 'BODRUM ↓', 'KAZAN MERDİVENİ');
+    bottom(2, 27, 1);
   }
 }
 

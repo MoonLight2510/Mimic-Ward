@@ -21,7 +21,7 @@ export const MAP: string[] = [
   '#L....n#D..c.#.....L#.K.K.K.D#L...K#V...L########',
   '#Bn..Lb#L...K#D....K#c.L.....#c..LD#D..Lc########',
   '###1######.#####.#######.#######.#####.##########',
-  '#............................4...........########',
+  '#Y...........................4...........########',
   '##.###.##.#####3###.###.##.#####.##.##.##########',
   '#K..K#.#D..K#K..L#c..K#.#c..c#L..K#.#K..L########',
   '#L..L#.#L..L#L...#s..s#.#L..L#c..L#.#D..K########',
@@ -43,7 +43,7 @@ export const MAP: string[] = [
   '#.y.....#.......#.......#.........###############',
   '#L......#L......#L.....D#..c.....L###############',
   '####.#######.#######.########.###################',
-  '#........................................########',
+  '#y.......................................########',
   '#####.#########.#########.#########.#############',
   '#D.......K#K.......K#K.......c#c........K########',
   '#.........#.........#.........#..........########',
@@ -117,10 +117,16 @@ export const VENTS: [[number, number], [number, number]][] = [
 export const isYard = (cx: number, cz: number) => cellAt(cx, cz) === 'X';
 /** bodrum: z >= 25. Merdiven iki ucu birbirine bağlı (yol bulmada komşu sayılır) */
 export const isBasement = (z: number) => z >= 25 * CELL;
-export const STAIRS = { top: { cx: 5, cz: 19 }, bottom: { cx: 2, cz: 27 } };
+/** merdiven çiftleri: [üst, alt]. 1) ana koridorun batı ucu ↔ bodrum koridoru  2) kazan dairesi ↔ bodrum merdiven sahanlığı */
+export const STAIR_PAIRS: [{ cx: number; cz: number }, { cx: number; cz: number }][] = [
+  [{ cx: 1, cz: 8 }, { cx: 1, cz: 30 }],
+  [{ cx: 5, cz: 19 }, { cx: 2, cz: 27 }],
+];
 export function portalOf(cx: number, cz: number): { cx: number; cz: number } | null {
-  if (cx === STAIRS.top.cx && cz === STAIRS.top.cz) return STAIRS.bottom;
-  if (cx === STAIRS.bottom.cx && cz === STAIRS.bottom.cz) return STAIRS.top;
+  for (const [a, b] of STAIR_PAIRS) {
+    if (a.cx === cx && a.cz === cz) return b;
+    if (b.cx === cx && b.cz === cz) return a;
+  }
   return null;
 }
 const CORRIDORS = [

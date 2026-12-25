@@ -229,7 +229,8 @@ export class HostSim {
       }
       case 'stairs': {
         const down = it.cz < 25;
-        const dest = this.items.find((i) => i.kind === 'stairs' && (i.cz >= 25) === down)!;
+        const to = portalOf(it.cx, it.cz); if (!to) break;
+        const dest = this.items.find((i) => i.kind === 'stairs' && i.cx === to.cx && i.cz === to.cz) ?? { cx: to.cx, cz: to.cz };
         const c = cellCenter(dest.cx, dest.cz);
         // varınca merdivenden bir adım uzağa (odanın içine) bırak
         const ox = down ? 1.6 : 1.6, oz = 0;

@@ -100,6 +100,15 @@ export class PostFX {
       this.ao.blendIntensity = 0.9;
       this.composer.addPass(this.ao);
     }
+    // NaN/sonsuz piksel temizliği: tek bir bozuk piksel bile ışıma (bloom) bulanıklığıyla tüm ekranı bembeyaz/simsiyah yapıyordu
+    this.composer.addPass(new ShaderPass({
+      uniforms: { tDiffuse: { value: null } },
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+      fragmentShader: `uniform sampler2D tDiffuse; varying vec2 vUv;
+        void main() { vec4 c = texture2D(tDiffuse, vUv);
+          if (any(isnan(c)) || any(isinf(c))) c = vec4(0.0, 0.0, 0.0, 1.0);
+          gl_FragColor = vec4(clamp(c.rgb, 0.0, 24.0), c.a); }`,
+    }));
     this.bloom = new UnrealBloomPass(new THREE.Vector2(s.x / 2, s.y / 2), 0.32, 0.45, 0.92);
     this.bloom.enabled = bloom;
     if (bloom) this.composer.addPass(this.bloom);

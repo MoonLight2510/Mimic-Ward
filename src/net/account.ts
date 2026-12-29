@@ -79,6 +79,7 @@ async function pull(u: User): Promise<Account> {
   const d = snap.data() as Partial<Profile> & { name?: string };
   // buluttaki puan esas; cihazda misafirken alınan kozmetikler kaybolmasın
   const merged: Profile = {
+    ...local,
     points: Math.max(d.points ?? 0, 0), total: resolveTotal(d as { total?: number; level?: number }, local.total),
     owned: [...new Set([...(d.owned ?? []), ...local.owned])],
     equipped: { ...local.equipped, ...(d.equipped ?? {}) },

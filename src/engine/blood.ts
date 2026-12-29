@@ -20,12 +20,12 @@ function blobPath(g: Ctx, r: () => number, x: number, y: number, rad: number, wo
 }
 /** kanın katmanları (yumuşak kenarlı): kurumuş kenar → taze kırmızı gövde → kalın koyu kısım → pıhtı çekirdek */
 function layered(g: Ctx, draw: (grow: number) => void) {
+  // (canvas blur filtresi işlemcide çok yavaş: yumuşak geçiş için ara katmanlar)
   g.save();
-  g.filter = 'blur(3px)'; g.fillStyle = 'rgba(66,16,8,0.5)'; draw(1.07);
-  g.filter = 'blur(0.8px)'; g.fillStyle = 'rgba(118,9,9,0.9)'; draw(1.0);
-  g.filter = 'blur(5px)'; g.fillStyle = 'rgba(62,2,3,0.85)'; draw(0.74);
-  g.filter = 'blur(8px)'; g.fillStyle = 'rgba(28,0,1,0.8)'; draw(0.46);
-  g.filter = 'none';
+  g.fillStyle = 'rgba(66,16,8,0.28)'; draw(1.09); draw(1.05);
+  g.fillStyle = 'rgba(118,9,9,0.9)'; draw(1.0);
+  g.fillStyle = 'rgba(70,3,4,0.45)'; draw(0.86); draw(0.78);
+  g.fillStyle = 'rgba(30,0,1,0.4)'; draw(0.6); draw(0.5);
   g.restore();
 }
 /** kuyruklu damla: çarpma yönünde uzar */
@@ -39,7 +39,7 @@ function droplet(g: Ctx, x: number, y: number, rad: number, ang: number, len: nu
 function heightFrom(src: HTMLCanvasElement) {
   const { c, g } = mk(src.width, src.height);
   g.fillStyle = '#000'; g.fillRect(0, 0, c.width, c.height);
-  g.filter = 'blur(2px)'; g.drawImage(src, 0, 0); g.filter = 'none';
+  g.drawImage(src, 0, 0);
   const d = g.getImageData(0, 0, c.width, c.height); const p = d.data;
   for (let i = 0; i < p.length; i += 4) { const a = p[i + 3] / 255; const dark = 1 - p[i] / 140; const v = Math.max(0, Math.min(255, a * (110 + dark * 145))); p[i] = p[i + 1] = p[i + 2] = v; p[i + 3] = 255; }
   g.putImageData(d, 0, 0);
@@ -55,7 +55,7 @@ export function bloodPoolCanvas(seed: number, S = 512) {
   const seeds = lobes.map(() => r() * 1e6);
   layered(g, (k) => { g.beginPath(); lobes.forEach((l, i) => { const rr = rng(seeds[i]); blobPath(g, rr, l.x, l.y, l.rad * k, 0.28, 64, false); }); g.fill(); });
   // akıntı kolları: yuvarlak uçlu, kıvrılan ince dereler
-  g.save(); g.filter = 'blur(0.8px)'; g.strokeStyle = 'rgba(105,7,7,0.88)'; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.save(); g.strokeStyle = 'rgba(105,7,7,0.88)'; g.lineCap = 'round'; g.lineJoin = 'round';
   for (let i = 0; i < 4; i++) {
     const a = r() * 7, L = S * (0.1 + r() * 0.16); let x = cx + Math.cos(a) * S * 0.13, y = cy + Math.sin(a) * S * 0.13;
     g.lineWidth = 5 + r() * 7; g.beginPath(); g.moveTo(x, y);
@@ -106,12 +106,10 @@ export function bloodWallCanvas(seed: number, hands = false, W = 512, H = 512) {
 export function handPrint(g: Ctx, r: () => number, x: number, y: number, s: number, rot: number) {
   g.save(); g.translate(x, y); g.rotate(rot); g.scale(s, s);
   g.fillStyle = 'rgba(95,5,5,0.85)';
-  g.filter = 'blur(0.6px)';
   g.beginPath(); g.moveTo(-14, -14); g.bezierCurveTo(-16, 6, -10, 18, 0, 19); g.bezierCurveTo(10, 18, 15, 8, 14, -14); g.closePath(); g.fill();
   const fingers = [[-10.5, -24, 3.4, 9, -0.18], [-3.5, -28, 3.6, 11, -0.05], [3.6, -27.5, 3.5, 10.5, 0.05], [10.5, -22, 3.1, 8.5, 0.2]];
   for (const [fx, fy, rw, rh, ra] of fingers) { g.beginPath(); g.ellipse(fx, fy, rw, rh, ra, 0, 7); g.fill(); g.beginPath(); g.ellipse(fx * 1.02, fy - rh * 0.9, rw * 0.9, rw * 1.1, ra, 0, 7); g.fill(); }
   g.beginPath(); g.ellipse(17, -1, 3.8, 9.5, 0.9, 0, 7); g.fill();
-  g.filter = 'none';
   // avuç çizgileri (boş)
   g.globalCompositeOperation = 'destination-out'; g.strokeStyle = 'rgba(0,0,0,0.75)'; g.lineWidth = 1.3;
   g.beginPath(); g.moveTo(-12, -6); g.quadraticCurveTo(0, -2, 12, -8); g.stroke();

@@ -47,13 +47,18 @@ function bumpFrom(src: HTMLCanvasElement, invert = false, repeat = false) {
  * Sobel ile eğim → RGB normal. Kabartma haritasından daha keskin ve ışığa doğru tepki verir.
  */
 function normalFrom(src: HTMLCanvasElement, structure: ((g: CanvasRenderingContext2D, w: number, h: number) => void) | null, strength = 2.2, lumW = 0.35, repeat = true) {
-  const w = src.width, h = src.height;
+  const sc = Math.min(1, 512 / src.width);
+  const w = Math.round(src.width * sc), h = Math.round(src.height * sc);
   const { c, g } = canvas(w, h);
   g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, w, h);
-  g.globalAlpha = lumW; g.filter = 'grayscale(1) blur(0.6px)'; g.drawImage(src, 0, 0); g.filter = 'none'; g.globalAlpha = 1;
-  if (structure) { g.save(); g.filter = 'blur(1.2px)'; structure(g, w, h); g.restore(); }
+  g.globalAlpha = lumW; g.drawImage(src, 0, 0, w, h); g.globalAlpha = 1;
+  if (structure) { g.save(); g.scale(sc, sc); structure(g, src.width, src.height); g.restore(); }
+  strength *= sc;
   const d = g.getImageData(0, 0, w, h).data;
-  const H = new Float32Array(w * h); for (let i = 0; i < w * h; i++) H[i] = d[i * 4] / 255;
+  const H0 = new Float32Array(w * h); for (let i = 0; i < w * h; i++) H0[i] = (d[i * 4] * 0.3 + d[i * 4 + 1] * 0.59 + d[i * 4 + 2] * 0.11) / 255;
+  // hafif yumuşatma (3x3 kutu) — canvas blur filtresi işlemcide çok yavaş
+  const H = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let acc = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) acc += H0[((y + j + h) % h) * w + ((x + i + w) % w)]; H[y * w + x] = acc / 9; }
   const out = g.createImageData(w, h); const o = out.data;
   const at = (x: number, y: number) => H[((y + h) % h) * w + ((x + w) % w)];
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
@@ -110,9 +115,18 @@ function drips(g: CanvasRenderingContext2D, w: number, r: () => number, n: numbe
   }
 }
 
+const pbrCache = new Map<string, PBR>();
+function memo(name: string, seed: number | undefined, make: () => PBR): PBR {
+  const k = name + '|' + (seed ?? 'd'); let v = pbrCache.get(k);
+  // her yapı kendi tekrar (repeat) ayarını yapıyor: kopya doku döndür (görüntü verisi ortak, yüklenme tek sefer)
+  if (!v) { v = make(); pbrCache.set(k, v); }
+  const cl = (t?: THREE.Texture) => (t ? t.clone() : undefined);
+  return { map: v.map.clone(), bump: v.bump.clone(), rough: cl(v.rough), normal: cl(v.normal) };
+}
 export interface PBR { map: THREE.Texture; bump: THREE.Texture; rough?: THREE.Texture; normal?: THREE.Texture }
 
-export function wallTexture(seed = 1): PBR {
+export const wallTexture = (seed?: number): PBR => memo('wallTexture', seed, () => wallTextureRaw(seed));
+function wallTextureRaw(seed = 1): PBR {
   const r = rng(seed); const S = 512;
   const { c, g } = canvas(S * 2); g.scale(2, 2);
   // üst boya
@@ -159,7 +173,8 @@ export function wallTexture(seed = 1): PBR {
   return { map: tex(c), bump: bumpFrom(c), normal, rough: tex(rc.c, false) };
 }
 
-export function floorTexture(seed = 2): PBR {
+export const floorTexture = (seed?: number): PBR => memo('floorTexture', seed, () => floorTextureRaw(seed));
+function floorTextureRaw(seed = 2): PBR {
   const r = rng(seed); const S = 512;
   const { c, g } = canvas(S * 2); g.scale(2, 2);
   g.fillStyle = '#3a3a33'; g.fillRect(0, 0, S, S);
@@ -192,7 +207,8 @@ export function floorTexture(seed = 2): PBR {
   return { map: tex(c, true, true), bump: bumpFrom(c, false, true), rough, normal };
 }
 
-export function ceilingTexture(seed = 3): PBR {
+export const ceilingTexture = (seed?: number): PBR => memo('ceilingTexture', seed, () => ceilingTextureRaw(seed));
+function ceilingTextureRaw(seed = 3): PBR {
   const r = rng(seed); const S = 512;
   const { c, g } = canvas(S);
   g.fillStyle = '#4a4a44'; g.fillRect(0, 0, S, S);

@@ -84,18 +84,22 @@ export class MenuScene {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
   };
 
+  /** üstünü tam ekran bir panel kapatıyorsa çizme; arka plan olduğu için en fazla ~30 kare/sn */
+  paused = false; private acc = 0; private prT = 0;
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
-    if (document.hidden) { this.clock.getDelta(); return; }
-    const raw = this.clock.getDelta();
+    if (document.hidden || this.paused) { this.clock.getDelta(); return; }
+    this.acc += this.clock.getDelta();
+    if (this.acc < 1 / 31) return;
+    const raw = Math.min(0.1, this.acc); this.acc = 0;
     const dt = Math.min(0.05, raw);
     this.t += dt;
     // menü ağır gelirse çözünürlüğü düşür
     this.fpsT += raw; this.fpsN++;
     if (this.fpsT > 1.5) {
       const fps = this.fpsN / this.fpsT; this.fpsT = 0; this.fpsN = 0;
-      const np = fps < 40 ? Math.max(0.6, this.pr - 0.15) : fps > 57 ? Math.min(this.maxPr, this.pr + 0.1) : this.pr;
-      if (np !== this.pr) { this.pr = np; this.resize(); }
+      const np = fps < 22 ? Math.max(0.6, this.pr - 0.15) : fps > 29.5 && performance.now() - this.prT > 8000 ? Math.min(this.maxPr, this.pr + 0.1) : this.pr;
+      if (np !== this.pr) { this.pr = np; this.prT = performance.now(); this.resize(); }
     }
     let s = SHOTS[this.shot];
     let k = (this.t - this.shotStart) / s.dur;

@@ -383,12 +383,12 @@ export class HostSim {
       }
       // elektrik kesintisi: sigorta aşamasından sonra arada bir 18-28 sn karanlık
       if (w.stage >= 2) {
-        if (!this.nextOutage) this.nextOutage = w.time + 70 + this.rand() * 60;
+        if (!this.nextOutage) this.nextOutage = w.time + 160 + this.rand() * 90;
         if (w.time >= this.nextOutage && w.time >= w.powerOutUntil) {
-          w.powerOutUntil = w.time + 18 + this.rand() * 10;
-          this.nextOutage = w.powerOutUntil + 100 + this.rand() * 70;
+          w.powerOutUntil = w.time + 12 + this.rand() * 6;
+          this.nextOutage = w.powerOutUntil + 240 + this.rand() * 120;
           this.emit({ e: 'power', on: false });
-          this.msg('ELEKTRİK KESİLDİ! Fenerine güven... ve sessiz ol.', 'warn');
+          this.msg('Elektrik zayıfladı! Işıklar söndü sönecek... sessiz ol.', 'warn');
           this.powerWasOut = true;
         }
       }

@@ -54,7 +54,7 @@ export const cosmeticOf = (id?: string) => COSMETICS.find((c) => c.id === id);
 export const DEFAULTS: Record<Slot, string> = { outfit: 'default', eyes: 'none_e', head: 'none_h' };
 
 export interface Loadout { outfit: string; eyes: string; head: string }
-export interface Profile { points: number; total: number; owned: string[]; equipped: Record<number, Loadout> }
+export interface Profile { points: number; total: number; owned: string[]; equipped: Record<number, Loadout>; crates?: number; crateLevel?: number }
 const KEY = 'mw-profile-v2';
 const FREE = ['default', 'none_e', 'none_h'];
 
@@ -63,7 +63,7 @@ export const levelOf = (total: number) => Math.floor(total / 100) + 1;
 export function loadProfile(): Profile {
   try {
     const p = JSON.parse(localStorage.getItem(KEY) || 'null');
-    if (p) return { points: 0, total: 0, owned: [...FREE], equipped: {}, ...p };
+    if (p) return syncCrates({ points: 0, total: 0, owned: [...FREE], equipped: {}, ...p });
     // eski sürüm (renk boyaları): harcanan puanı geri ver
     const old = JSON.parse(localStorage.getItem('mw-profile-v1') || 'null');
     if (old) {
@@ -75,7 +75,35 @@ export function loadProfile(): Profile {
   } catch { /* */ }
   return { points: 0, total: 0, owned: [...FREE], equipped: {} };
 }
-export function saveProfile(p: Profile) { localStorage.setItem(KEY, JSON.stringify(p)); window.dispatchEvent(new Event('mw-profile')); }
+export function saveProfile(p: Profile) { syncCrates(p); localStorage.setItem(KEY, JSON.stringify(p)); window.dispatchEvent(new Event('mw-profile')); }
+
+// ---------------- kasa: her seviye atlayışta 1 kasa ----------------
+/** seviye arttıysa kasa ver (ilk kez: hoş geldin kasası) */
+export function syncCrates(p: Profile): Profile {
+  const L = levelOf(p.total);
+  if (p.crateLevel === undefined) { p.crateLevel = L; p.crates = (p.crates ?? 0) + 1; }
+  else if (L > p.crateLevel) { p.crates = (p.crates ?? 0) + (L - p.crateLevel); p.crateLevel = L; }
+  return p;
+}
+export type CrateResult = { kind: 'cosmetic'; id: string } | { kind: 'points'; amount: number } | { kind: 'xp'; amount: number } | { kind: 'empty' };
+/** şanslar: kıyafet/aksesuar %4 · Mimic puanı %33 · XP %33 · boş %30 */
+export const CRATE_ODDS: [CrateResult['kind'], number, string][] = [['cosmetic', 4, 'Kozmetik (çok nadir)'], ['points', 33, 'Mimic puanı (20–150)'], ['xp', 33, 'XP (25–90)'], ['empty', 30, 'Boş']];
+export function openCrate(): CrateResult | null {
+  const p = loadProfile();
+  if (!p.crates || p.crates <= 0) return null;
+  p.crates -= 1;
+  const roll = Math.random() * 100;
+  let res: CrateResult;
+  if (roll < 4) {
+    const pool = COSMETICS.filter((c) => !FREE.includes(c.id) && !p.owned.includes(c.id));
+    if (pool.length) { const c = pool[Math.floor(Math.random() * pool.length)]; p.owned.push(c.id); res = { kind: 'cosmetic', id: c.id }; }
+    else { p.points += 300; p.total += 0; res = { kind: 'points', amount: 300 }; }
+  } else if (roll < 37) { const a = Math.round(20 + Math.pow(Math.random(), 2) * 130); p.points += a; res = { kind: 'points', amount: a }; }
+  else if (roll < 70) { const a = Math.round(25 + Math.random() * 65); p.total += a; res = { kind: 'xp', amount: a }; }
+  else res = { kind: 'empty' };
+  saveProfile(p);
+  return res;
+}
 export function addPoints(n: number) { const p = loadProfile(); p.points += n; p.total += n; saveProfile(p); return p; }
 export function loadoutOf(char: number): Loadout { return { ...DEFAULTS, ...(loadProfile().equipped[char] ?? {}) }; }
 /** ağda tek metin: "kıyafet|gözlük|şapka" */

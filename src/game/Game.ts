@@ -234,7 +234,7 @@ export class Game {
   private alarmRoomLocal = ''; private alarmUntilLocal = 0;
 
   private cine: CinematicPlayer | null = null;
-  private pr = 1; private maxPr = 1; private fpsFrames = 0; private fpsTime = 0;
+  private pr = 1; private maxPr = 1; private fpsFrames = 0; private fpsTime = 0; private lowFps = 0; private highFps = 0; private prChanged = 0; private prDowns = 0;
   private endingStarted = false; private endingCine = false; private endingDone = false;
   private spawnPos = { x: 0, z: 0 };
   private cineHud: HudState['cine'] = null;
@@ -892,9 +892,13 @@ export class Game {
       const fps = this.fpsFrames / this.fpsTime; this.fpsFrames = 0; this.fpsTime = 0;
       let np = this.pr;
       const floor = this.touch ? 0.55 : 0.7;
-      if (fps < (this.touch ? 40 : 32) && this.pr > floor) np = Math.max(floor, this.pr - (fps < 25 ? 0.25 : 0.12));
-      else if (fps > 57 && this.pr < this.maxPr) np = Math.min(this.maxPr, this.pr + 0.08);
-      if (np !== this.pr) { this.pr = np; this.renderer.setPixelRatio(np); this.fx.setSize(this.container.clientWidth, this.container.clientHeight); }
+      const now = performance.now();
+      // iki ölçüm üst üste düşükse küçült; büyütme ancak uzun süre rahat çalıştıysa ve en fazla birkaç kez (ileri-geri titreme olmasın)
+      this.lowFps = fps < (this.touch ? 38 : 30) ? this.lowFps + 1 : 0;
+      this.highFps = fps > 58 ? this.highFps + 1 : 0;
+      if (this.lowFps >= 2 && this.pr > floor && now - this.prChanged > 6000) { np = Math.max(floor, this.pr - (fps < 24 ? 0.2 : 0.1)); this.lowFps = 0; this.prDowns++; }
+      else if (this.highFps >= 5 && this.pr < this.maxPr && this.prDowns < 3 && now - this.prChanged > 20000) { np = Math.min(this.maxPr, this.pr + 0.1); this.highFps = 0; }
+      if (np !== this.pr) { this.pr = np; this.prChanged = now; this.renderer.setPixelRatio(np); this.fx.setSize(this.container.clientWidth, this.container.clientHeight); }
     }
     this.sim?.tick(dt);
     FOG_TIME.value = t; setParticlePixelRatio(this.pr * this.container.clientHeight / 900);
@@ -1689,7 +1693,7 @@ export class Game {
     const outLeft = (this.world.powerOutUntil ?? 0) - this.world.time;
     for (const f of fixtures) {
       if (f.kind === 2) { f.level = 0; continue; }
-      if (out) { const back = outLeft < 1.2 && Math.sin(t * 40 + f.phase * 5) > 0.3; f.level = back ? 0.7 : 0; { const hi = this.haloIdx.get(fixtures.indexOf(f)); if (hi !== undefined) this.halo?.set(hi, f.level); } f.panel.emissiveIntensity = f.level * 2.2; if (f.cone) f.cone.opacity = 0.055 * f.level; continue; }
+      if (out) { const back = outLeft < 1.2 && Math.sin(t * 40 + f.phase * 5) > 0.3; f.level = back ? 0.7 : 0.14 + 0.06 * Math.sin(t * 1.7 + f.phase); { const hi = this.haloIdx.get(fixtures.indexOf(f)); if (hi !== undefined) this.halo?.set(hi, f.level); } f.panel.emissiveIntensity = f.level * 2.2; if (f.cone) f.cone.opacity = 0.055 * f.level; continue; }
       const nearMonster = monsterActive > 0 && Math.hypot(f.x - mpos.x, f.z - mpos.z) < 7;
       let lv = 1;
       if (f.kind === 1 || nearMonster) {

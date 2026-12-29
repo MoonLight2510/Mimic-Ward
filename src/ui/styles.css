@@ -901,3 +901,35 @@ html, body { overscroll-behavior: none; }
 
 .lb-cos { position: fixed; inset: 0; z-index: 40; background: #070808; }
 .lb-cos .ck { z-index: 41; }
+
+/* ================= KASA (v0.22) ================= */
+.cr { position: fixed; inset: 0; z-index: 20; background: radial-gradient(ellipse at 50% 55%, #1c1412 0%, #080708 70%); color: #e8e6df; font-family: var(--ui); display: flex; flex-direction: column; }
+.cr-top { display: flex; align-items: center; gap: 18px; padding: 14px calc(var(--sr) + 22px) 14px calc(var(--sl) + 28px); background: rgba(8,8,9,0.92); border-bottom: 1px solid rgba(255,255,255,0.07); }
+.cr-stat { padding: 7px 14px; border-radius: 8px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.1); font-size: 14px; } .cr-stat b { color: #f0c040; }
+.cr-x { margin-left: auto; background: none; border: 1px solid rgba(255,255,255,0.2); color: #ddd; border-radius: 8px; padding: 6px 12px; font-size: 16px; cursor: pointer; }
+.cr-stage { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; position: relative; overflow: hidden; }
+.cr-box { position: relative; width: 240px; height: 190px; cursor: pointer; perspective: 600px; transition: transform 0.2s; }
+.cr-box:hover { transform: scale(1.04); }
+.cr-body { position: absolute; left: 0; right: 0; bottom: 0; height: 140px; border-radius: 6px; background:
+  repeating-linear-gradient(90deg, rgba(0,0,0,0.18) 0 2px, transparent 2px 40px), linear-gradient(180deg, #5b4a35, #3b2e20); border: 3px solid #2a2016; box-shadow: inset 0 0 30px rgba(0,0,0,0.6), 0 20px 40px rgba(0,0,0,0.6); }
+.cr-body::before { content: ''; position: absolute; left: 0; right: 0; top: 46px; height: 16px; background: repeating-linear-gradient(45deg, #d8b000 0 12px, #1a1a1a 12px 24px); opacity: 0.85; }
+.cr-body span { position: absolute; left: 0; right: 0; bottom: 16px; text-align: center; font: 700 22px var(--display); letter-spacing: 0.2em; color: rgba(230,220,200,0.55); }
+.cr-body i { position: absolute; left: 50%; top: 30px; width: 26px; height: 34px; margin-left: -13px; border-radius: 4px; background: linear-gradient(180deg, #9aa0a4, #5a6064); border: 2px solid #333; }
+.cr-lid { position: absolute; left: -6px; right: -6px; top: 22px; height: 40px; border-radius: 6px; background: linear-gradient(180deg, #6b5840, #4a3a28); border: 3px solid #2a2016; transform-origin: 50% 100%; transition: transform 0.6s cubic-bezier(.2,1.6,.4,1), opacity 0.6s; z-index: 2; display: flex; align-items: center; justify-content: center; }
+.cr-lid span { font: 700 18px var(--display); letter-spacing: 0.3em; color: #c8221f; }
+.cr-box.shake { animation: crShake 0.12s infinite; }
+@keyframes crShake { 0% { transform: rotate(-3deg) translateX(-3px); } 50% { transform: rotate(3deg) translateX(3px); } 100% { transform: rotate(-2deg); } }
+.cr-box.open .cr-lid { transform: translateY(-90px) rotateX(70deg) rotate(-14deg); opacity: 0.2; }
+.cr-glow { position: absolute; left: 50%; top: 40px; width: 10px; height: 10px; border-radius: 50%; opacity: 0; transition: all 0.6s; box-shadow: 0 0 0 0 var(--pc, #fff); }
+.cr-box.open .cr-glow { opacity: 1; box-shadow: 0 0 120px 70px var(--pc, #fff); }
+.cr-prize { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 14px 26px; border-radius: 12px; background: rgba(12,12,14,0.9); border: 2px solid var(--pc); box-shadow: 0 0 40px -10px var(--pc); animation: badgePop 0.5s both; }
+.cr-prize img { width: 150px; height: 150px; object-fit: cover; border-radius: 8px; }
+.cr-prize b { font-size: 20px; } .cr-prize small { color: #aaa; }
+.cr-big { font-size: 64px; line-height: 1.1; color: var(--pc); text-shadow: 0 0 24px var(--pc); }
+.cr-open { min-width: 280px; padding: 15px 22px; border-radius: 6px; background: linear-gradient(180deg, #b8861c, #7a5408); border: 1px solid #ffd060; color: #fff; font: 700 18px var(--ui); cursor: pointer; }
+.cr-open:disabled { opacity: 0.5; cursor: not-allowed; }
+.cr-odds { display: flex; gap: 14px; flex-wrap: wrap; justify-content: center; color: #9a9e98; font-size: 13px; } .cr-odds b { color: #ddd; }
+.cr-hint { color: #7d817b; font-size: 12.5px; text-align: center; padding: 0 20px; }
+@media (max-height: 560px) { .cr-box { transform: scale(0.75); } .cr-stage { gap: 8px; } .cr-prize img { width: 90px; height: 90px; } .cr-big { font-size: 40px; } .cr-open { padding: 10px 16px; font-size: 15px; } }
+/* menü: 7 madde sığsın */
+.nav-item { padding-top: 8px; padding-bottom: 8px; }

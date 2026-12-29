@@ -5,6 +5,7 @@ import { MenuScene } from '../engine/menuScene';
 import { CharacterSelect } from './CharacterSelect';
 import { SettingsPanel } from './SettingsPanel';
 import { Cosmetics } from './Cosmetics';
+import { CrateScreen } from './Crate';
 import { loadProfile } from '../game/profile';
 import { enterFullscreen, isFullscreen, isIPhone, isStandalone, toggleFullscreen } from './fullscreen';
 import { IosTip } from './IosTip';
@@ -41,7 +42,7 @@ const HOWTO = [
   { n: '!', t: 'Ölüm', d: 'Yakalanınca yere düşer, sürünürsün. 30 saniye içinde bir arkadaşın seni kaldırmazsa ölürsün. Ayakta kimse kalmazsa Nöbetçi hepinizi bitirir ve gece baştan başlar. Kaçmak için herkesin hayatta olması gerekmez.' },
 ];
 
-type Panel = '' | 'play' | 'char' | 'cosmetic' | 'how' | 'settings' | 'account';
+type Panel = '' | 'play' | 'char' | 'cosmetic' | 'how' | 'settings' | 'account' | 'crate';
 
 interface Props {
   settings: Settings; setSettings: (s: Settings) => void; busy: boolean; error: string;
@@ -67,13 +68,18 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
   // ilk açılışta hesap yoksa bir kez hesap ekranını göster
   useEffect(() => { const t = setTimeout(() => { if (!localStorage.getItem('mw-acc') && !localStorage.getItem('mw-acc-skip') && !joinCode) setPanel((p) => p || 'account'); }, 900); return () => clearTimeout(t); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [points, setPoints] = useState(() => loadProfile().points);
-  useEffect(() => { const f = () => setPoints(loadProfile().points); window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f); }, []);
+  const [crates, setCrates] = useState(() => loadProfile().crates ?? 0);
+  useEffect(() => { const f = () => { setPoints(loadProfile().points); setCrates(loadProfile().crates ?? 0); }; window.addEventListener('mw-profile', f); return () => window.removeEventListener('mw-profile', f); }, []);
 
+  const sceneRef = useRef<MenuScene | null>(null);
   useEffect(() => {
     let scene: MenuScene | null = null;
     try { scene = new MenuScene(bg.current!); } catch (e) { console.warn('Menü sahnesi açılamadı', e); }
-    return () => scene?.dispose();
+    sceneRef.current = scene;
+    return () => { scene?.dispose(); sceneRef.current = null; };
   }, []);
+  // kozmetik/kasa ekranı tam ekran: arkadaki 3D sahneyi durdur (ekran kartı boşa çalışmasın)
+  useEffect(() => { if (sceneRef.current) sceneRef.current.paused = panel === 'cosmetic' || panel === 'crate'; }, [panel]);
   useEffect(() => { if (error) setPanel('play'); }, [error]);
 
   const NavBtn = ({ id, label, sub }: { id: Panel; label: string; sub: string }) => (
@@ -99,6 +105,7 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
           <NavBtn id="play" label="OYNA" sub="Oda kur, katıl ya da yalnız gir" />
           <NavBtn id="char" label="KARAKTER" sub={`${ch.name} · ${ch.role}`} />
           <NavBtn id="cosmetic" label="KOZMETİK" sub={`${points} Mimic puanı · kıyafetler`} />
+          <NavBtn id="crate" label={crates > 0 ? `KASA (${crates})` : 'KASA'} sub={crates > 0 ? 'Açılmayı bekleyen kasan var!' : 'Her seviye atlayışta 1 kasa'} />
           <NavBtn id="how" label="NASIL OYNANIR" sub="Görevler ve kontroller" />
           <NavBtn id="settings" label="AYARLAR" sub="Görüntü, ses, rehber" />
         </nav>
@@ -110,7 +117,8 @@ export function Menu({ settings, setSettings, busy, error, onCreate, onJoin, onS
       </div>
 
       {panel === 'cosmetic' && <Cosmetics char={settings.char} onChar={(id) => set('char', id)} onClose={() => setPanel('')} name={settings.name} onNav={(p) => setPanel(p)} />}
-      {panel && panel !== 'cosmetic' && (
+      {panel === 'crate' && <CrateScreen char={settings.char} onClose={() => setPanel('')} />}
+      {panel && panel !== 'cosmetic' && panel !== 'crate' && (
         <div className={`m-panel ${panel === 'char' ? 'wide' : ''}`}>
           <button className="close" onClick={() => setPanel('')}>✕</button>
           {panel === 'play' && (

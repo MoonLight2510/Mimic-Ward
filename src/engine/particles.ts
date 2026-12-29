@@ -89,7 +89,7 @@ export function groundMist(area: { x0: number; z0: number; x1: number; z1: numbe
         vec3 p = a0.xyz + vec3(sin(uTime * 0.05 + a0.w) * 0.8, sin(uTime * 0.3 + a0.w) * 0.05, cos(uTime * 0.04 + a0.w * 1.3) * 0.8);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        vRot = uTime * 0.03 + a0.w; vFade = smoothstep(0.4, 2.0, -mv.z) * (1.0 - smoothstep(10.0, 16.0, -mv.z));
+        vRot = uTime * 0.03 + a0.w; vFade = smoothstep(1.5, 4.0, -mv.z) * (1.0 - smoothstep(10.0, 16.0, -mv.z));
         gl_PointSize = 950.0 * uPR / -mv.z;
       }`,
     fragmentShader: /* glsl */`

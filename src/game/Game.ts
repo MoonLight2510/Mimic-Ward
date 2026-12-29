@@ -3,6 +3,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { AudioEngine } from '../audio/AudioEngine';
 import { buildLevel, liteLevel, type Level } from '../engine/level';
 import { attachAura, type Aura } from '../engine/xray';
+import { FOG_TIME } from '../engine/volFog';
+import { drips, flashBeam, groundMist, halos, setParticlePixelRatio, sparks } from '../engine/particles';
 import { buildMonster, buildPlayer, buildViewGun, buildViewHands, type MonsterModel, type PlayerModel } from '../engine/models';
 import { PostFX } from '../engine/postfx';
 import { preloadMonster } from '../engine/skinned';
@@ -20,7 +22,7 @@ import { pushBoard } from '../net/account';
 import { BLEED_OUT, GATE_TIME, HostSim, initialWorld, setDifficulty } from './HostSim';
 import { buildInteractables, promptFor, type Interactable } from './interactables';
 import { buildItemModel } from '../engine/itemModels';
-import { CELL, STAIR_LAND, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, stairAt, stairOther, toCell, wp, zoneAt } from './map';
+import { CELL, STAIR_LAND, WALL_H, cellAt, cellCenter, findAll, isSolid, roomAt, stairAt, stairOther, toCell, wp, zoneAt, FIXTURES, ROOMS } from './map';
 import { lineOfSight } from './pathfinding';
 import { FAKE_OBJECTIVES, FILE_TEXT, NOTES, WALL_WRITINGS, WHISPERS } from './story';
 import { PLAYER_COLORS, type ChatMsg, type RoomInfo, type GameEvent, type ItemType, type LobbyPlayer, type MonsterNet, type PlayerNet, type ToClient, type ToHost, type WorldState } from './types';
@@ -174,7 +176,10 @@ export class Game {
   /** yıldırım parlaklığı (söner) ve gecikmeli gök gürültüsü */
   private lightning = 0; private lightningSeq: number[] = []; private lightningPow = 1;
   /** gece istatistikleri (sıralama tablosu) */
-  timesDowned = 0; private stairH = -1; private basementHint = false; private nightBadges: string[] = [];
+  timesDowned = 0;
+  private halo: ReturnType<typeof halos> | null = null; private haloIdx = new Map<number, number>();
+  private beam: ReturnType<typeof flashBeam> | null = null;
+  private remoteBeams = new Map<string, ReturnType<typeof flashBeam>>(); private stairH = -1; private basementHint = false; private nightBadges: string[] = [];
   private monBuf: Snap[] = []; private monSpd = 0;
   private monster: MonsterModel;
   private jsMonster: MonsterModel;
@@ -326,6 +331,29 @@ export class Game {
     this.beacon = new THREE.Group();
     const bm = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 3.5, 16, 1, true), this.beaconMat); bm.position.y = 1.75; bm.rotation.x = Math.PI; this.beacon.add(bm);
     this.beacon.visible = false; this.scene.add(this.beacon);
+
+    // ---- parçacıklar ve hacim ışıkları (GPU'da hareket eder) ----
+    {
+      const R = Math.random;
+      const cellsWhere = (f: (cx: number, cz: number) => boolean) => { const o: { cx: number; cz: number }[] = []; for (let z = 0; z < 40; z++) for (let x = 0; x < 49; x++) if (cellAt(x, z) === '.' && f(x, z)) o.push({ cx: x, cz: z }); return o; };
+      const pick = <T,>(a: T[], n: number) => { const c = [...a]; const o: T[] = []; while (o.length < n && c.length) o.push(c.splice(Math.floor(R() * c.length), 1)[0]); return o; };
+      const base = cellsWhere((_x, z) => z >= 25), upper = cellsWhere((_x, z) => z < 24);
+      const dspots = [...pick(base, this.lowGfx ? 12 : 30), ...pick(upper, this.lowGfx ? 4 : 12)].map((c) => { const p = cellCenter(c.cx, c.cz); return { x: p.x + (R() - 0.5) * 1.5, z: p.z + (R() - 0.5) * 1.5, top: WALL_H - 0.02, floor: 0.01 }; });
+      this.scene.add(drips(dspots, this.lowGfx ? 2 : 3));
+      const broken = FIXTURES.filter((f) => f.kind === 1).slice(0, this.lowGfx ? 2 : 7).map((f) => { const p = cellCenter(f.cx, f.cz); return { x: p.x + (R() - 0.5) * 0.6, y: WALL_H - 0.1, z: p.z }; });
+      if (broken.length) this.scene.add(sparks(broken, this.lowGfx ? 10 : 22));
+      if (!this.lowGfx) {
+        const rooms = ROOMS.filter((r) => r.id.startsWith('b_')).map((r) => ({ x0: r.x0 * CELL, z0: r.z0 * CELL, x1: (r.x1 + 1) * CELL, z1: (r.z1 + 1) * CELL }));
+        this.scene.add(groundMist([...rooms, { x0: CELL, z0: 29 * CELL, x1: 41 * CELL, z1: 32 * CELL }], 110, '#7d8c8a'));
+        this.scene.add(groundMist([{ x0: CELL, z0: 8 * CELL, x1: 41 * CELL, z1: 9 * CELL }, { x0: CELL, z0: 15 * CELL, x1: 41 * CELL, z1: 16 * CELL }], 50, '#8d9c98'));
+      }
+      const lit = this.level.fixtures.map((f, i) => ({ f, i })).filter((o) => o.f.kind !== 2);
+      this.halo = halos(lit.map((o) => ({ x: o.f.x, y: WALL_H - 0.12, z: o.f.z })));
+      this.haloIdx = new Map(lit.map((o, k) => [o.i, k]));
+      this.scene.add(this.halo.points);
+      // el feneri ışını (kendi fenerin + arkadaşlarınki)
+      this.beam = flashBeam(); this.beam.mesh.position.set(0.2, -0.2, -0.45); this.camera.add(this.beam.mesh);
+    }
 
     const N = this.touch ? 120 : 450; const dp = new Float32Array(N * 3);
     for (let i = 0; i < N * 3; i++) dp[i] = (Math.random() - 0.5) * 12;
@@ -728,6 +756,13 @@ export class Game {
     }
   }
 
+  /** ızgara üzerinde ışın: ilk duvara kadar mesafe (ucuz) */
+  private rayLen(x: number, z: number, dx: number, dz: number, max: number) {
+    const doors = this.world.doors;
+    for (let d = 0.3; d < max; d += 0.25) { const c = toCell(x + dx * d, z + dz * d); if (isSolid(c.cx, c.cz, doors)) return Math.max(0.4, d); }
+    return max;
+  }
+
   private startJumpscare(fake = false) {
     this.js = { t: 0, fake };
     if (!fake) this.timesDowned++;
@@ -862,6 +897,7 @@ export class Game {
       if (np !== this.pr) { this.pr = np; this.renderer.setPixelRatio(np); this.fx.setSize(this.container.clientWidth, this.container.clientHeight); }
     }
     this.sim?.tick(dt);
+    FOG_TIME.value = t; setParticlePixelRatio(this.pr * this.container.clientHeight / 900);
     this.update(dt, t);
     this.cullFar(dt);
     if (!this.world.ended && this.world.stage > this.maxStage && this.world.stage <= 4 && this.mode === 'play') { this.maxStage = this.world.stage; this.pushMsg(`+15 Mimic puanı — ilerleme`, 'info', 3); }
@@ -1178,6 +1214,12 @@ export class Game {
     }
     const nearK = Math.max(0.16, Math.min(1, (wallD / 3.4) ** 1.3));
     this.flash.intensity = this.flOn ? 30 * flick * batK * nearK : 0;
+    if (this.beam) {
+      const dirx = -Math.sin(this.camYaw), dirz = -Math.cos(this.camYaw);
+      const L = this.rayLen(this.camera.position.x, this.camera.position.z, dirx, dirz, 8);
+      this.beam.mesh.scale.set(L / 8 * 1.0 + 0.4, L / 8 * 1.0 + 0.4, L);
+      this.beam.uI.value = this.flOn && !this.hiddenIn ? flick * batK * (0.55 + this.baseK * 0.8) : 0;
+    }
     this.flash.distance = 30 * batK;
     this.hands.group.visible = hasFl && !this.downed && !this.dead && !this.js && !this.hiddenIn && !this.vent;
     const hb2 = Math.sin(t * 1.4) * 0.004;
@@ -1215,6 +1257,12 @@ export class Game {
       const mv = r.spd > 0.45 && !p.dead;
       if (r.animAcc >= every) { r.m.update(r.animAcc, mv, mv && (p.run || r.spd > 3.4), p.crouch, p.downed || p.dead, p.pitch); r.animAcc = 0; }
       r.m.flash.intensity = p.fl && !p.downed ? 45 : 0;
+      {
+        let b = this.remoteBeams.get(id);
+        if (!b && r.m.flash.parent) { b = flashBeam(); b.mesh.position.z = -0.12; r.m.flash.parent.add(b.mesh); this.remoteBeams.set(id, b); }
+        if (b && b.mesh.parent !== r.m.flash.parent && r.m.flash.parent) r.m.flash.parent.add(b.mesh);
+        if (b) { const on = p.fl && !p.downed && g.visible; const L = on ? this.rayLen(g.position.x, g.position.z, -Math.sin(g.rotation.y), -Math.cos(g.rotation.y), 7) : 1; b.mesh.scale.set(1.4, 1.4, L); b.uI.value = on ? 1.6 : 0; }
+      }
       (r.m.flashLens.material as THREE.MeshBasicMaterial).color.setScalar(p.fl ? 1 : 0.1);
       const moved = Math.hypot(g.position.x - r.lx, g.position.z - r.lz);
       r.lx = g.position.x; r.lz = g.position.z; r.stepAcc += moved;
@@ -1641,7 +1689,7 @@ export class Game {
     const outLeft = (this.world.powerOutUntil ?? 0) - this.world.time;
     for (const f of fixtures) {
       if (f.kind === 2) { f.level = 0; continue; }
-      if (out) { const back = outLeft < 1.2 && Math.sin(t * 40 + f.phase * 5) > 0.3; f.level = back ? 0.7 : 0; f.panel.emissiveIntensity = f.level * 2.2; if (f.cone) f.cone.opacity = 0.055 * f.level; continue; }
+      if (out) { const back = outLeft < 1.2 && Math.sin(t * 40 + f.phase * 5) > 0.3; f.level = back ? 0.7 : 0; { const hi = this.haloIdx.get(fixtures.indexOf(f)); if (hi !== undefined) this.halo?.set(hi, f.level); } f.panel.emissiveIntensity = f.level * 2.2; if (f.cone) f.cone.opacity = 0.055 * f.level; continue; }
       const nearMonster = monsterActive > 0 && Math.hypot(f.x - mpos.x, f.z - mpos.z) < 7;
       let lv = 1;
       if (f.kind === 1 || nearMonster) {
@@ -1651,9 +1699,11 @@ export class Game {
       } else if (Math.random() < 0.003) lv = 0.4;
       if (alarmRoom && roomAt(f.x, f.z)?.id === alarmRoom) lv = 0.15;
       f.level = lv;
+      { const hi = this.haloIdx.get(fixtures.indexOf(f)); if (hi !== undefined) this.halo?.set(hi, lv); }
       f.panel.emissiveIntensity = lv * 2.2;
       if (f.cone) f.cone.opacity = 0.055 * lv;
     }
+    this.halo?.commit();
     const emerOn = this.world.breaker;
     const ePulse = 0.6 + Math.sin(t * 2.5) * 0.4;
     for (const e of this.level.emergency) e.mat.emissiveIntensity = emerOn ? 2.5 * ePulse : 0;

@@ -38,11 +38,11 @@ export function buildLevel(items: Interactable[]): Level {
 
   // ---- malzemeler ----
   const wallP = [wallTexture(11), wallTexture(12), wallTexture(13)];
-  const wallMats = wallP.map((p) => new THREE.MeshStandardMaterial({ map: p.map, bumpMap: p.bump, bumpScale: 1.5, roughness: 0.9 }));
-  const fl = floorTexture(); fl.map.repeat.set(W, H); fl.bump.repeat.set(W, H); fl.rough?.repeat.set(W * 0.6, H * 0.6);
-  const floorMat = new THREE.MeshStandardMaterial({ map: fl.map, bumpMap: fl.bump, bumpScale: 1.2, roughness: 0.75, roughnessMap: fl.rough ?? null, metalness: 0.06 });
-  const ce = ceilingTexture(); ce.map.repeat.set(W, H); ce.bump.repeat.set(W, H);
-  const ceilMat = new THREE.MeshStandardMaterial({ map: ce.map, bumpMap: ce.bump, roughness: 0.95 });
+  const wallMats = wallP.map((p) => new THREE.MeshStandardMaterial({ map: p.map, normalMap: p.normal ?? null, normalScale: new THREE.Vector2(1.1, 1.1), roughnessMap: p.rough ?? null, roughness: 1, metalness: 0.02 }));
+  const fl = floorTexture(); fl.map.repeat.set(W, H); fl.bump.repeat.set(W, H); fl.normal?.repeat.set(W, H); fl.rough?.repeat.set(W * 0.6, H * 0.6);
+  const floorMat = new THREE.MeshStandardMaterial({ map: fl.map, normalMap: fl.normal ?? null, normalScale: new THREE.Vector2(1, 1), roughness: 0.7, roughnessMap: fl.rough ?? null, metalness: 0.06 });
+  const ce = ceilingTexture(); ce.map.repeat.set(W, H); ce.bump.repeat.set(W, H); ce.normal?.repeat.set(W, H);
+  const ceilMat = new THREE.MeshStandardMaterial({ map: ce.map, normalMap: ce.normal ?? null, roughness: 0.95 });
   const mt = metalTexture(); const metal = new THREE.MeshStandardMaterial({ map: mt.map, bumpMap: mt.bump, roughness: 0.55, metalness: 0.6 });
   const rust = metalTexture(77, '#5b4a3c'); const rustMat = new THREE.MeshStandardMaterial({ map: rust.map, bumpMap: rust.bump, roughness: 0.8, metalness: 0.5 });
   const chrome = new THREE.MeshStandardMaterial({ color: '#a8aeb2', roughness: 0.3, metalness: 0.9 });

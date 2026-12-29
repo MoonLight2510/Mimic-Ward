@@ -42,6 +42,30 @@ function bumpFrom(src: HTMLCanvasElement, invert = false, repeat = false) {
   return tex(c, false, repeat);
 }
 
+/**
+ * Normal haritası: renk kanvasının parlaklığı (hafif) + verilen yapı çizimi (derzler, paneller: koyu = çukur).
+ * Sobel ile eğim → RGB normal. Kabartma haritasından daha keskin ve ışığa doğru tepki verir.
+ */
+function normalFrom(src: HTMLCanvasElement, structure: ((g: CanvasRenderingContext2D, w: number, h: number) => void) | null, strength = 2.2, lumW = 0.35, repeat = true) {
+  const w = src.width, h = src.height;
+  const { c, g } = canvas(w, h);
+  g.fillStyle = 'rgb(128,128,128)'; g.fillRect(0, 0, w, h);
+  g.globalAlpha = lumW; g.filter = 'grayscale(1) blur(0.6px)'; g.drawImage(src, 0, 0); g.filter = 'none'; g.globalAlpha = 1;
+  if (structure) { g.save(); g.filter = 'blur(1.2px)'; structure(g, w, h); g.restore(); }
+  const d = g.getImageData(0, 0, w, h).data;
+  const H = new Float32Array(w * h); for (let i = 0; i < w * h; i++) H[i] = d[i * 4] / 255;
+  const out = g.createImageData(w, h); const o = out.data;
+  const at = (x: number, y: number) => H[((y + h) % h) * w + ((x + w) % w)];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = (at(x + 1, y - 1) + 2 * at(x + 1, y) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x - 1, y) + at(x - 1, y + 1));
+    const dy = (at(x - 1, y + 1) + 2 * at(x, y + 1) + at(x + 1, y + 1)) - (at(x - 1, y - 1) + 2 * at(x, y - 1) + at(x + 1, y - 1));
+    let nx = -dx * strength, ny = dy * strength, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const i = (y * w + x) * 4; o[i] = (nx * 0.5 + 0.5) * 255; o[i + 1] = (ny * 0.5 + 0.5) * 255; o[i + 2] = (nz * 0.5 + 0.5) * 255; o[i + 3] = 255;
+  }
+  g.putImageData(out, 0, 0);
+  return tex(c, false, repeat);
+}
+
 function noise(g: CanvasRenderingContext2D, w: number, h: number, r: () => number, amt: number, count: number) {
   for (let i = 0; i < count; i++) {
     const v = r() > 0.5 ? 255 : 0;
@@ -86,7 +110,7 @@ function drips(g: CanvasRenderingContext2D, w: number, r: () => number, n: numbe
   }
 }
 
-export interface PBR { map: THREE.Texture; bump: THREE.Texture; rough?: THREE.Texture }
+export interface PBR { map: THREE.Texture; bump: THREE.Texture; rough?: THREE.Texture; normal?: THREE.Texture }
 
 export function wallTexture(seed = 1): PBR {
   const r = rng(seed); const S = 512;
@@ -122,7 +146,17 @@ export function wallTexture(seed = 1): PBR {
   grd.addColorStop(0, 'rgba(0,0,0,0)'); grd.addColorStop(1, 'rgba(25,20,12,0.7)');
   g.fillStyle = grd; g.fillRect(0, S - 70, S, 70);
   noise(g, S, S, r, 0.15, 9000);
-  return { map: tex(c), bump: bumpFrom(c) };
+  const K = c.width / S;
+  const normal = normalFrom(c, (h) => {
+    h.fillStyle = 'rgba(0,0,0,0.85)';
+    for (let y = ty; y <= S; y += ts) h.fillRect(0, y * K - K, S * K, 2 * K);
+    for (let x = 0; x <= S; x += ts) h.fillRect(x * K - K, ty * K, 2 * K, (S - ty) * K);
+    h.fillStyle = 'rgba(255,255,255,0.6)'; h.fillRect(0, (ty - 6) * K, S * K, 6 * K);       // bordür çıkıntı
+  }, 2.6, 0.3, false);
+  // pürüzlülük: fayans parlak, boya mat, kir daha mat
+  const rc = canvas(256); rc.g.fillStyle = '#d8d8d8'; rc.g.fillRect(0, 0, 256, 256 * 0.6); rc.g.fillStyle = '#6e6e6e'; rc.g.fillRect(0, 256 * 0.6, 256, 256 * 0.4);
+  rc.g.globalAlpha = 0.35; rc.g.drawImage(c, 0, 0, 256, 256); rc.g.globalAlpha = 1;
+  return { map: tex(c), bump: bumpFrom(c), normal, rough: tex(rc.c, false) };
 }
 
 export function floorTexture(seed = 2): PBR {
@@ -153,7 +187,9 @@ export function floorTexture(seed = 2): PBR {
   for (let y = 0; y <= n; y++) rg.fillRect(0, y * ts - 2, S, 4);
   for (let x = 0; x <= n; x++) rg.fillRect(x * ts - 2, 0, 4, S);
   const rough = tex(rc.c, false, true);
-  return { map: tex(c, true, true), bump: bumpFrom(c, false, true), rough };
+  const K = c.width / S;
+  const normal = normalFrom(c, (h) => { h.fillStyle = 'rgba(0,0,0,0.9)'; for (let i = 0; i <= n; i++) { h.fillRect(0, i * ts * K - 2 * K, S * K, 4 * K); h.fillRect(i * ts * K - 2 * K, 0, 4 * K, S * K); } }, 2.4, 0.22);
+  return { map: tex(c, true, true), bump: bumpFrom(c, false, true), rough, normal };
 }
 
 export function ceilingTexture(seed = 3): PBR {
@@ -170,7 +206,8 @@ export function ceilingTexture(seed = 3): PBR {
   }
   blotches(g, S, S, r, 'rgba(110,80,30,0.45)', 8, 70); // su lekesi
   noise(g, S, S, r, 0.15, 6000);
-  return { map: tex(c, true, true), bump: bumpFrom(c, false, true) };
+  const normal = normalFrom(c, (h) => { h.fillStyle = 'rgba(0,0,0,0.9)'; for (let i = 0; i <= n; i++) { h.fillRect(0, i * ts - 3, S, 6); h.fillRect(i * ts - 3, 0, 6, S); } }, 2.0, 0.3);
+  return { map: tex(c, true, true), bump: bumpFrom(c, false, true), normal };
 }
 
 export function metalTexture(seed = 4, base = '#6d7275'): PBR {
